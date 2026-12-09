@@ -1,0 +1,101 @@
+import { esc, fmtData, fmtBytes, toast, baixarArquivo } from '../utils.js';
+
+export const APP_VERSAO = '0.1.0 (Fase 1)';
+const NOMES = { insumos: 'Insumos', fichas: 'Fichas técnicas', produtos: 'Produtos', movimentos: 'Movimentações', vendas: 'Vendas', fornecedores: 'Fornecedores', financeiro: 'Lançamentos financeiros' };
+
+export function fazerBackup(ctx) {
+  const m = ctx.store.marcarBackup();
+  if (!m.ok) toast('Atenção: ' + m.erro, 'erro');
+  baixarArquivo(`wburger-backup-${new Date().toISOString().slice(0, 10)}.json`, ctx.store.exportar());
+  if (m.ok) toast('Backup baixado. Guarde o arquivo em um lugar seguro.');
+}
+
+function secaoRestaurar(ctx, box, depois) {
+  box.innerHTML = '<label for="arq">Arquivo de backup (.json)</label><input type="file" id="arq" accept=".json,application/json"><div id="prev"></div>';
+  box.querySelector('#arq').addEventListener('change', async (e) => {
+    const prev = box.querySelector('#prev');
+    prev.innerHTML = '';
+    const f = e.target.files[0];
+    if (!f) return;
+    let texto;
+    try { texto = await f.text(); } catch (err) { prev.innerHTML = `<div class="card erro">Não foi possível ler o arquivo: ${esc(err.message)}</div>`; return; }
+    const a = ctx.store.analisarBackup(texto);
+    if (!a.ok) { prev.innerHTML = `<div class="card erro"><b>Backup recusado.</b> Nada foi alterado.<ul>${a.erros.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`; return; }
+    prev.innerHTML = `<div class="card"><b>${esc(a.nome)}</b><p class="mut">Exportado em ${fmtData(a.exportadoEm)}</p>
+      <ul>${Object.entries(a.resumo).map(([k, n]) => `<li>${NOMES[k]}: ${n}</li>`).join('')}</ul>
+      <p>Restaurar substitui os dados deste aparelho. Uma cópia dos dados atuais é guardada automaticamente antes.</p>
+      <button id="ok" class="perigo">Substituir meus dados por este backup</button></div>`;
+    prev.querySelector('#ok').addEventListener('click', () => {
+      const r = ctx.store.restaurar(a);
+      if (!r.ok) { toast(r.erro, 'erro'); return; }
+      ctx.aplicarTema(ctx.store.obter().settings.tema);
+      toast('Backup restaurado.');
+      depois();
+    });
+  });
+}
+
+export function telaRecuperacao(ctx, el) {
+  el.innerHTML = `<h1>Modo de recuperação</h1>
+    <div class="card erro"><b>Não foi possível abrir seus dados.</b><p>${esc(ctx.store.erro())}</p>
+    <p>Nada foi apagado. Os dados originais continuam guardados no aparelho.</p></div>
+    <section class="card"><h2>1. Guardar uma cópia do arquivo com problema</h2>
+      <button id="raw" class="sec">Baixar dados com problema</button></section>
+    <section class="card"><h2>2. Restaurar de um backup</h2><div id="rest"></div></section>
+    <section class="card"><h2>3. Começar do zero</h2><p class="mut">Cria um cadastro vazio. Os dados com problema continuam guardados em uma cópia.</p>
+      <button id="zero" class="perigo">Começar do zero</button></section>`;
+  el.querySelector('#raw').addEventListener('click', () => baixarArquivo('wburger-dados-com-problema.txt', ctx.store.brutoCorrompido() ?? '', 'text/plain'));
+  secaoRestaurar(ctx, el.querySelector('#rest'), () => ctx.rerender());
+  const z = el.querySelector('#zero');
+  let pronto = false;
+  z.addEventListener('click', () => {
+    if (!pronto) { pronto = true; z.textContent = 'Toque de novo para confirmar'; return; }
+    const r = ctx.store.iniciarVazio();
+    if (!r.ok) { toast(r.erro, 'erro'); return; }
+    toast('Cadastro vazio criado.'); ctx.rerender();
+  });
+}
+
+export function configuracoes(ctx, el) {
+  const d = ctx.store.obter();
+  const dg = ctx.store.diagnostico();
+  const pct = Math.min(100, Math.round((dg.total / dg.limiteEstimado) * 100));
+  const log = d.log.slice(-20).reverse();
+  el.innerHTML = `<h1>Configurações</h1>
+    <section class="card"><h2>Hamburgueria</h2><label for="nome">Nome</label><input id="nome" maxlength="60" value="${esc(d.settings.nome)}"><button id="sn">Salvar nome</button></section>
+    <section class="card"><h2>Aparência</h2><label for="tema">Tema</label>
+      <select id="tema"><option value="auto">Automático (segue o celular)</option><option value="claro">Claro</option><option value="escuro">Escuro</option></select></section>
+    <section class="card"><h2>Backup</h2>
+      <p class="mut">Último backup: ${fmtData(d.settings.ultimoBackup)}. Limpar os dados do navegador apaga as informações guardadas neste aparelho. Não existe sincronização entre aparelhos.</p>
+      <button id="bk">Exportar backup completo (JSON)</button></section>
+    <section class="card"><h2>Restaurar backup</h2><div id="rest"></div></section>
+    <section class="card"><h2>Armazenamento</h2>
+      <div class="barra"><i style="width:${pct}%"></i></div>
+      <p class="mut">${fmtBytes(dg.total)} usados de cerca de ${fmtBytes(dg.limiteEstimado)} (estimativa; o limite real depende do navegador).</p>
+      <table>${dg.chaves.map((c) => `<tr><td>${esc(c.chave)}</td><td>${fmtBytes(c.bytes)}</td></tr>`).join('')}</table>
+      <p class="mut">Cópias de segurança: ${dg.copiasRestauracao} antes de restaurar, ${dg.copiasMigracao} antes de atualizar, ${dg.copiasCorrompidas} de dados com problema.</p>
+      <p class="mut" id="pers">Proteção contra limpeza automática: verificando…</p></section>
+    <section class="card"><h2>Sobre</h2>
+      <table><tr><td>Versão do aplicativo</td><td>${APP_VERSAO}</td></tr><tr><td>Versão dos dados</td><td>${dg.schemaVersion}</td></tr><tr><td>Alterações salvas</td><td>${dg.revision}</td></tr></table></section>
+    <section class="card"><h2>Histórico de alterações</h2>
+      ${log.length ? `<table>${log.map((l) => `<tr><td>${esc(l.descricao)}</td><td>${fmtData(l.em)}</td></tr>`).join('')}</table>` : '<p class="mut">Nenhuma alteração relevante registrada ainda.</p>'}</section>`;
+  el.querySelector('#tema').value = d.settings.tema;
+  el.querySelector('#tema').addEventListener('change', (e) => {
+    const r = ctx.store.atualizar((x) => { x.settings.tema = e.target.value; }, 'Tema alterado para ' + e.target.value);
+    if (!r.ok) { toast(r.erro, 'erro'); return; }
+    ctx.aplicarTema(e.target.value);
+  });
+  el.querySelector('#sn').addEventListener('click', () => {
+    const nome = el.querySelector('#nome').value.trim();
+    if (!nome) { toast('Digite o nome da hamburgueria.', 'erro'); return; }
+    const r = ctx.store.atualizar((x) => { x.settings.nome = nome; }, 'Nome alterado para ' + nome);
+    if (!r.ok) { toast(r.erro, 'erro'); return; }
+    toast('Nome salvo.');
+  });
+  el.querySelector('#bk').addEventListener('click', () => { fazerBackup(ctx); ctx.rerender(); });
+  secaoRestaurar(ctx, el.querySelector('#rest'), () => ctx.rerender());
+  (navigator.storage?.persisted?.() ?? Promise.resolve(null)).then((p) => {
+    const t = el.querySelector('#pers');
+    if (t) t.textContent = 'Proteção contra limpeza automática: ' + (p === null ? 'não disponível neste navegador.' : p ? 'ativa.' : 'não concedida pelo navegador. Faça backups com frequência.');
+  });
+}

@@ -1,0 +1,8 @@
+{
+  "name": "w-burger-v2",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "W Burger – Sistema de gestão (local, sem servidor)",
+  "scripts": { "test": "node --test" }
+}
