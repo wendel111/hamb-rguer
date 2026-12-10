@@ -1,0 +1,53 @@
+/* Componentes das telas de cardápio, vendas, financeiro e relatórios. */
+
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:2px}
+.kpi span{color:var(--mut);font-size:13px}
+.kpi b{font-size:20px;line-height:1.25}
+.kpi small{color:var(--mut);font-size:12px}
+.kpi.ok b{color:var(--ok)}
+.kpi.neg b{color:var(--bad)}
+
+.acoes{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.acoes button{margin:0}
+
+.menu{padding:4px 14px}
+.menu-item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--line);text-decoration:none;color:var(--ink)}
+.menu-item:last-child{border-bottom:0}
+.menu-item > span{font-size:26px;color:var(--mut);line-height:1}
+
+.qtd{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:6px}
+.qtd .mini{width:36px;padding:6px 0;margin:0;text-align:center}
+.qtd span{min-width:22px;text-align:center;font-weight:700}
+
+.total{display:flex;justify-content:space-between;align-items:center;font-size:20px;border-top:1px solid var(--line);margin:12px 0;padding-top:12px}
+
+.linha-titulo{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:16px 0 4px}
+.linha-titulo button{margin:0}
+
+.item-linha{display:grid;gap:8px;padding:10px 0;border-bottom:1px dashed var(--line)}
+.item-linha:last-child{border-bottom:0}
+.item-linha .g2{gap:8px}
+.item-linha .mini{justify-self:start}
+
+textarea{width:100%;padding:11px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;resize:vertical}
+
+input:disabled,select:disabled{opacity:.65;cursor:not-allowed}
+button:disabled{opacity:.45;cursor:not-allowed}
+
+.badge.azul{background:#2d5bd1}
+.badge.verde{background:var(--ok)}
+
+table td:first-child{word-break:normal}
+table td:last-child{white-space:nowrap}
+
+@media (min-width:560px){
+  .kpis{grid-template-columns:repeat(4,1fr)}
+  .acoes{grid-template-columns:repeat(4,1fr)}
+}
+
+@media print{
+  .seg,.kpis .kpi small,button{display:none!important}
+  .card{break-inside:avoid;border-color:#bbb}
+  nav,#toasts{display:none!important}
+}

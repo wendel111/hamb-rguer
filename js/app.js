@@ -3,6 +3,12 @@ import { iniciarRouter } from './router.js';
 import { toast } from './utils.js';
 import { inicio } from './modules/dashboard.js';
 import { estoque } from './modules/inventory.js';
+import { cardapio } from './modules/recipes.js';
+import { vender } from './modules/sales.js';
+import { mais } from './modules/more.js';
+import { financeiro } from './modules/finance.js';
+import { fornecedores } from './modules/suppliers.js';
+import { relatorios } from './modules/reports.js';
 import { configuracoes, telaRecuperacao } from './modules/settings.js';
 
 let backend, backendReal = true;
@@ -31,7 +37,13 @@ const router = iniciarRouter({
   rotas: [
     { id: 'inicio', titulo: 'Início', icone: svg('<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>'), render: tela(inicio) },
     { id: 'estoque', titulo: 'Estoque', icone: svg('<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>'), render: tela(estoque) },
-    { id: 'config', titulo: 'Configurações', icone: svg('<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.7h4l.4-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/>'), render: tela(configuracoes) },
+    { id: 'cardapio', titulo: 'Cardápio', icone: svg('<path d="M4 4h16v16H4z"/><path d="M8 8h8M8 12h8M8 16h5"/>'), render: tela(cardapio) },
+    { id: 'vender', titulo: 'Vender', icone: svg('<path d="M6 3h12l2 5-8 13L4 8z"/><path d="M4 8h16M9 8a3 3 0 0 0 6 0"/>'), render: tela(vender) },
+    { id: 'mais', titulo: 'Mais', grupo: 'mais', icone: svg('<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>'), render: tela(mais) },
+    { id: 'financeiro', titulo: 'Financeiro', nav: false, grupo: 'mais', render: tela(financeiro) },
+    { id: 'fornecedores', titulo: 'Fornecedores', nav: false, grupo: 'mais', render: tela(fornecedores) },
+    { id: 'relatorios', titulo: 'Relatórios', nav: false, grupo: 'mais', render: tela(relatorios) },
+    { id: 'config', titulo: 'Configurações', nav: false, grupo: 'mais', render: tela(configuracoes) },
   ],
   ctx, elApp: document.getElementById('app'), elNav: document.getElementById('nav'),
 });

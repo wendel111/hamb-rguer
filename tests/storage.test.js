@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { criarStore, criarMemoria, CHAVE, VERSAO_ESQUEMA } from '../js/storage.js';
+import { criarStore, criarMemoria, CHAVE, VERSAO_ESQUEMA, dadosVazios } from '../js/storage.js';
 import { uid } from '../js/utils.js';
 
 const abrir = (b = criarMemoria()) => { const s = criarStore(b); s.carregar(); return s; };
@@ -53,7 +53,7 @@ test('versão futura: não abre, não altera o arquivo', () => {
   assert.equal(b.getItem(CHAVE), raw);
 });
 
-test('migração v0 → v1: completa campos, mantém o nome e guarda cópia antes', () => {
+test('migração v0 → versão atual: completa campos, mantém o nome e guarda cópia antes', () => {
   const b = criarMemoria(); const raw = JSON.stringify({ settings: { nome: 'Casa do Burger' } }); b.setItem(CHAVE, raw);
   const s = abrir(b);
   assert.equal(s.status(), 'ok');
@@ -63,6 +63,24 @@ test('migração v0 → v1: completa campos, mantém o nome e guarda cópia ante
   const cp = chavesCom(b, 'wburger-premigracao-v0-');
   assert.equal(cp.length, 1);
   assert.equal(b.getItem(cp[0]), raw);
+});
+
+test('migração v1 → v2: acrescenta produções e meta de CMV sem perder dados', () => {
+  const b = criarMemoria();
+  const v1 = dadosVazios();
+  v1.schemaVersion = 1;
+  delete v1.producoes;
+  v1.settings = { nome: 'Antiga', tema: 'claro', ultimoBackup: null };
+  v1.insumos.push({ id: 'i1', nome: 'Pão' });
+  b.setItem(CHAVE, JSON.stringify(v1));
+  const s = abrir(b);
+  assert.equal(s.status(), 'ok');
+  assert.equal(s.obter().schemaVersion, VERSAO_ESQUEMA);
+  assert.equal(s.obter().settings.nome, 'Antiga');
+  assert.equal(s.obter().settings.metaCMV, 35);
+  assert.deepEqual(s.obter().producoes, []);
+  assert.equal(s.obter().insumos[0].id, 'i1');
+  assert.equal(chavesCom(b, 'wburger-premigracao-v1-').length, 1);
 });
 
 test('backup: exportar e importar em outro aparelho devolve os mesmos dados', () => {
@@ -141,5 +159,5 @@ test('diagnóstico: lista as chaves do app e soma o espaço usado', () => {
   const d = s.diagnostico();
   assert.equal(d.chaves.length, 1);
   assert.ok(d.total > 0);
-  assert.equal(d.schemaVersion, 1);
+  assert.equal(d.schemaVersion, VERSAO_ESQUEMA);
 });

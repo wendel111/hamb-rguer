@@ -58,3 +58,48 @@ export function fmtCustoUnit(custoBase, tipo) {
   if (tipo === 'volume') return `${fmtMoeda(custoBase * 1000)}/L`;
   return `${fmtMoeda(custoBase)}/un`;
 }
+export const fmtPct = (v) => `${(+v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
+
+// Datas de calendário (AAAA-MM-DD). Evitam fuso horário nos filtros por período.
+export function isoDia(data = new Date()) {
+  // Uma data pura (AAAA-MM-DD) já está no calendário local: não passe por new Date(), que a leria como UTC.
+  if (typeof data === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data)) return data;
+  const d = data instanceof Date ? data : new Date(data);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+// Dia local de um registro. Aceita data pura (lançamentos) ou carimbo completo em UTC (vendas, produções).
+// Usar o fuso local evita que uma venda das 22h caia no dia seguinte.
+export const diaDe = (valor) => {
+  if (!valor) return '';
+  const s = String(valor);
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : isoDia(new Date(s));
+};
+export const hoje = () => isoDia();
+export const inicioDoMes = (data = new Date()) => `${data.getFullYear()}-${String(data.getMonth() + 1).padStart(2, '0')}-01`;
+export const fimDoMes = (data = new Date()) => {
+  const d = new Date(data.getFullYear(), data.getMonth() + 1, 0);
+  return isoDia(d);
+};
+export const fmtDia = (iso) => {
+  const d = diaDe(iso);
+  if (!d) return '—';
+  const [a, m, dia] = d.split('-');
+  return `${dia}/${m}/${a}`;
+};
+export const noIntervalo = (iso, de, ate) => {
+  const d = diaDe(iso);
+  return (!de || d >= de) && (!ate || d <= ate);
+};
+export const dentroDe = (iso, dias) => {
+  const limite = new Date();
+  limite.setDate(limite.getDate() - dias);
+  return new Date(iso).getTime() >= limite.getTime();
+};
+
+export function baixarCSV(nome, linhas) {
+  const texto = linhas.map((l) => l.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
+  baixarArquivo(nome, '\ufeff' + texto, 'text/csv;charset=utf-8');
+}
+
+export const soma = (lista, fn = (x) => x) => lista.reduce((a, x) => a + (+fn(x) || 0), 0);

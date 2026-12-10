@@ -1,7 +1,7 @@
-import { esc, fmtData, fmtBytes, toast, baixarArquivo } from '../utils.js';
+import { esc, fmtData, fmtBytes, toast, baixarArquivo, parseNum } from '../utils.js';
 
-export const APP_VERSAO = '0.1.0 (Fase 1)';
-const NOMES = { insumos: 'Insumos', fichas: 'Fichas técnicas', produtos: 'Produtos', movimentos: 'Movimentações', vendas: 'Vendas', fornecedores: 'Fornecedores', financeiro: 'Lançamentos financeiros' };
+export const APP_VERSAO = '1.0.0';
+const NOMES = { insumos: 'Insumos', fichas: 'Fichas técnicas', produtos: 'Produtos', producoes: 'Produções', movimentos: 'Movimentações', vendas: 'Vendas', fornecedores: 'Fornecedores', financeiro: 'Lançamentos financeiros' };
 
 export function fazerBackup(ctx) {
   const m = ctx.store.marcarBackup();
@@ -63,6 +63,9 @@ export function configuracoes(ctx, el) {
   const log = d.log.slice(-20).reverse();
   el.innerHTML = `<h1>Configurações</h1>
     <section class="card"><h2>Hamburgueria</h2><label for="nome">Nome</label><input id="nome" maxlength="60" value="${esc(d.settings.nome)}"><button id="sn">Salvar nome</button></section>
+    <section class="card"><h2>Custos</h2><label for="meta">Meta de CMV (% da receita)</label><input id="meta" inputmode="decimal" value="${String(d.settings.metaCMV ?? 35).replace('.', ',')}">
+      <p class="mut">Usada apenas como referência nos relatórios. O CMV real é sempre calculado pelos custos dos insumos.</p>
+      <button id="sm">Salvar meta</button></section>
     <section class="card"><h2>Aparência</h2><label for="tema">Tema</label>
       <select id="tema"><option value="auto">Automático (segue o celular)</option><option value="claro">Claro</option><option value="escuro">Escuro</option></select></section>
     <section class="card"><h2>Backup</h2>
@@ -91,6 +94,13 @@ export function configuracoes(ctx, el) {
     const r = ctx.store.atualizar((x) => { x.settings.nome = nome; }, 'Nome alterado para ' + nome);
     if (!r.ok) { toast(r.erro, 'erro'); return; }
     toast('Nome salvo.');
+  });
+  el.querySelector('#sm').addEventListener('click', () => {
+    const meta = parseNum(el.querySelector('#meta').value);
+    if (!(meta >= 0 && meta <= 100)) { toast('A meta de CMV deve ficar entre 0 e 100.', 'erro'); return; }
+    const r = ctx.store.atualizar((x) => { x.settings.metaCMV = meta; }, 'Meta de CMV alterada para ' + meta + '%');
+    if (!r.ok) { toast(r.erro, 'erro'); return; }
+    toast('Meta de CMV salva.');
   });
   el.querySelector('#bk').addEventListener('click', () => { fazerBackup(ctx); ctx.rerender(); });
   secaoRestaurar(ctx, el.querySelector('#rest'), () => ctx.rerender());

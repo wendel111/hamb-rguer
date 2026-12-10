@@ -2,8 +2,8 @@
 import { uid, agora } from './utils.js';
 
 export const CHAVE = 'wburger-data-v1';
-export const VERSAO_ESQUEMA = 1;
-export const COLECOES = ['insumos', 'fichas', 'produtos', 'movimentos', 'vendas', 'fornecedores', 'financeiro', 'log'];
+export const VERSAO_ESQUEMA = 2;
+export const COLECOES = ['insumos', 'fichas', 'produtos', 'producoes', 'movimentos', 'vendas', 'fornecedores', 'financeiro', 'log'];
 const TEMAS = ['auto', 'claro', 'escuro'];
 
 export const dadosVazios = () => ({
@@ -11,7 +11,7 @@ export const dadosVazios = () => ({
   revision: 0,
   criadoEm: agora(),
   atualizadoEm: agora(),
-  settings: { nome: 'W Burger', tema: 'auto', ultimoBackup: null },
+  settings: { nome: 'W Burger', tema: 'auto', ultimoBackup: null, metaCMV: 35 },
   ...Object.fromEntries(COLECOES.map((c) => [c, []])),
 });
 
@@ -39,6 +39,16 @@ const MIGRACOES = {
       ...Object.fromEntries(COLECOES.map((c) => [c, Array.isArray(r[c]) ? r[c] : []])),
     };
   },
+  // v2 acrescenta produção de preparos e a meta de CMV nas configurações.
+  1: (r) => {
+    const base = dadosVazios();
+    return {
+      ...r,
+      schemaVersion: 2,
+      settings: { ...base.settings, ...(r.settings || {}) },
+      producoes: Array.isArray(r.producoes) ? r.producoes : [],
+    };
+  },
 };
 
 export function migrar(d) {
@@ -62,6 +72,7 @@ export function validar(d) {
     if (typeof s.nome !== 'string' || !s.nome.trim()) e.push('Nome da hamburgueria inválido.');
     if (!TEMAS.includes(s.tema)) e.push('Tema inválido.');
     if (s.ultimoBackup !== null && typeof s.ultimoBackup !== 'string') e.push('Data do último backup inválida.');
+    if (s.metaCMV !== undefined && (!Number.isFinite(s.metaCMV) || s.metaCMV < 0 || s.metaCMV > 100)) e.push('Meta de CMV inválida.');
   }
   for (const c of COLECOES) {
     if (!Array.isArray(d[c])) { e.push(`A lista "${c}" está ausente ou inválida.`); continue; }

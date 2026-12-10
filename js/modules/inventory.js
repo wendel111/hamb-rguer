@@ -30,13 +30,15 @@ function viewCompras(ctx, box, refresh) {
   const d = ctx.store.obter(), ativos = d.insumos.filter((i) => i.ativo);
   if (!ativos.length) return vazio(box);
   const rec = comprasRecentes(d.movimentos, 10);
+  const fornecedores = d.fornecedores.filter((f) => f.ativo);
   box.innerHTML = `<section class="card"><h2>Registrar compra</h2>
     <label for="ci">Insumo</label><select id="ci" data-ins>${optsInsumos(ativos)}</select>
     <div class="g2"><div><label for="cq">Quantidade</label><input id="cq" inputmode="decimal"></div><div><label for="cu">Unidade</label><select id="cu" data-un></select></div></div>
     <label for="cv">Valor total pago (R$)</label><input id="cv" inputmode="decimal">
-    <label for="cd">Observação (fornecedor, nota…)</label><input id="cd">
+    <label for="cf">Fornecedor</label><select id="cf"><option value="">Sem fornecedor</option>${fornecedores.map((f) => `<option value="${f.id}">${esc(f.nome)}</option>`).join('')}</select>
+    <label for="cd">Observação (nota, marca…)</label><input id="cd">
     <button id="cs">Salvar compra</button></section>
-    <h2>Compras recentes</h2><section class="card">${rec.length ? rec.map((m) => { const i = d.insumos.find((x) => x.id === m.insumoId); return `<div class="item"><div><b>${esc(m.insumoNome)}</b><div class="mut">${fmtData(m.em)}${m.descricao && m.descricao !== 'Compra' ? ' · ' + esc(m.descricao) : ''}</div></div><div class="dir">${fmtMoeda(m.custoTotal)}<div class="mut">${fmtQtd(m.quantidade, i?.tipo)} · ${fmtCustoUnit(m.custoTotal / m.quantidade, i?.tipo)}</div></div></div>`; }).join('') : '<p class="mut">Nenhuma compra registrada.</p>'}</section>`;
+    <h2>Compras recentes</h2><section class="card">${rec.length ? rec.map((m) => { const i = d.insumos.find((x) => x.id === m.insumoId); const f = d.fornecedores.find((x) => x.id === m.fornecedorId); return `<div class="item"><div><b>${esc(m.insumoNome)}</b><div class="mut">${fmtData(m.em)}${f ? ' · ' + esc(f.nome) : ''}${m.descricao && m.descricao !== 'Compra' ? ' · ' + esc(m.descricao) : ''}</div></div><div class="dir">${fmtMoeda(m.custoTotal)}<div class="mut">${fmtQtd(m.quantidade, i?.tipo)} · ${fmtCustoUnit(m.custoTotal / m.quantidade, i?.tipo)}</div></div></div>`; }).join('') : '<p class="mut">Nenhuma compra registrada.</p>'}</section>`;
   campoQtd(box, ativos);
   box.querySelector('#cs').addEventListener('click', () => {
     const i = ativos.find((x) => x.id === box.querySelector('#ci').value), q = parseNum(box.querySelector('#cq').value), v = parseNum(box.querySelector('#cv').value);
@@ -44,7 +46,7 @@ function viewCompras(ctx, box, refresh) {
     if (!(v > 0)) return toast('Informe o valor total pago (maior que zero).', 'erro');
     let base; try { base = paraBase(q, box.querySelector('#cu').value, i); } catch (e) { return toast(e.message, 'erro'); }
     let medio;
-    const r = ctx.store.atualizar((x) => { medio = registrarMovimento(x, { insumoId: i.id, tipo: 'compra', quantidade: base, custoTotal: v, descricao: box.querySelector('#cd').value.trim() || 'Compra' }).custoMedioApos; }, `Compra de ${i.nome}`);
+    const r = ctx.store.atualizar((x) => { medio = registrarMovimento(x, { insumoId: i.id, tipo: 'compra', quantidade: base, custoTotal: v, descricao: box.querySelector('#cd').value.trim() || 'Compra', fornecedorId: box.querySelector('#cf').value || null }).custoMedioApos; }, `Compra de ${i.nome}`);
     if (!r.ok) return toast(r.erro, 'erro');
     toast(`Compra salva. Novo custo médio de ${i.nome}: ${fmtCustoUnit(medio, i.tipo)}.`);
     refresh();

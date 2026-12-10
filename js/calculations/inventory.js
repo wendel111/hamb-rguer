@@ -4,9 +4,10 @@ import { uid, agora } from '../utils.js';
 import { paraBase, custoPorBase, BASE_POR_TIPO } from './units.js';
 
 const EPS = 1e-9;
-export const SINAIS = { estoque_inicial: 1, compra: 1, ajuste_positivo: 1, perda: -1, ajuste_negativo: -1, consumo_producao: -1 };
-export const ROTULOS = { estoque_inicial: 'Estoque inicial', compra: 'Compra', consumo_producao: 'Consumo de produção', perda: 'Perda', ajuste_positivo: 'Ajuste (+)', ajuste_negativo: 'Ajuste (−)', estorno: 'Estorno' };
-export const CATEGORIAS = ['Carnes', 'Pães', 'Queijos e frios', 'Hortifrúti', 'Molhos e temperos', 'Embalagens', 'Bebidas', 'Outros'];
+export const SINAIS = { estoque_inicial: 1, compra: 1, producao: 1, ajuste_positivo: 1, perda: -1, ajuste_negativo: -1, consumo_producao: -1, consumo_venda: -1 };
+export const ROTULOS = { estoque_inicial: 'Estoque inicial', compra: 'Compra', producao: 'Produção', consumo_producao: 'Consumo de produção', consumo_venda: 'Consumo de venda', perda: 'Perda', ajuste_positivo: 'Ajuste (+)', ajuste_negativo: 'Ajuste (−)', estorno: 'Estorno' };
+export const CATEGORIAS = ['Carnes', 'Pães', 'Queijos e frios', 'Hortifrúti', 'Molhos e temperos', 'Preparos', 'Embalagens', 'Bebidas', 'Outros'];
+export const TIPOS_ENTRADA = ['compra', 'estoque_inicial', 'producao'];
 
 function erro(msg, codigo) { const e = new Error(msg); if (codigo) e.code = codigo; return e; }
 
@@ -32,6 +33,7 @@ function gravar(dados, ins, m) {
     id: uid(), insumoId: ins.id, insumoNome: ins.nome, tipo: m.tipo, quantidade: Math.abs(m.delta), delta: m.delta,
     custoTotal: m.custoTotal, custoMedioApos: ins.custoMedio, estoqueApos: ins.estoqueAtual, em: agora(),
     descricao: m.descricao || '', origemId: m.origemId ?? null, estornoDe: m.estornoDe ?? null, estornadoPor: null,
+    fornecedorId: m.fornecedorId ?? null, vendaId: m.vendaId ?? null, producaoId: m.producaoId ?? null,
     negativoAutorizado: autorizado, justificativaNegativo: autorizado ? String(m.justificativaNegativo).trim() : '',
   };
   dados.movimentos.push(mov);
@@ -52,7 +54,7 @@ export function registrarMovimento(dados, p) {
   if (!Number.isFinite(p.quantidade) || !(p.quantidade > 0)) throw erro('A quantidade deve ser maior que zero.');
   const sinal = SINAIS[p.tipo];
   const m = { ...p, delta: sinal * p.quantidade, custoTotal: p.custoTotal ?? 0 };
-  if (p.tipo === 'compra' || p.tipo === 'estoque_inicial') {
+  if (TIPOS_ENTRADA.includes(p.tipo)) {
     if (!Number.isFinite(m.custoTotal) || m.custoTotal < 0) throw erro('O valor não pode ser negativo.');
     if (p.tipo === 'compra' && !(m.custoTotal > 0)) throw erro('O valor da compra deve ser maior que zero.');
     if (m.custoTotal > 0) {
@@ -74,8 +76,12 @@ export function estornar(dados, movId, motivo, opcoes = {}) {
   if (!String(motivo || '').trim()) throw erro('Informe o motivo do estorno.');
   const ins = achar(dados, o.insumoId);
   const delta = -o.delta;
-  const m = { tipo: 'estorno', delta, custoTotal: o.custoTotal, descricao: `Estorno: ${motivo.trim()}`, origemId: o.id, estornoDe: o.id, ...opcoes };
-  if (o.tipo === 'compra' || o.tipo === 'estoque_inicial') {
+  const m = {
+    tipo: 'estorno', delta, custoTotal: o.custoTotal, descricao: `Estorno: ${motivo.trim()}`,
+    origemId: o.id, estornoDe: o.id, fornecedorId: o.fornecedorId ?? null,
+    vendaId: o.vendaId ?? null, producaoId: o.producaoId ?? null, ...opcoes,
+  };
+  if (TIPOS_ENTRADA.includes(o.tipo)) {
     const restante = ins.estoqueAtual + delta;
     const valor = ins.estoqueAtual * ins.custoMedio - o.custoTotal;
     if (restante > EPS && ins.custoConhecido && valor >= 0) m.custoMedioNovo = valor / restante;
