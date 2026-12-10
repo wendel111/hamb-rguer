@@ -1,7 +1,14 @@
-# W Burger v2 – Fase 1 (fundação)
+# W Burger v2 – Fase 2 (insumos e estoque)
 
 Sistema de gestão da hamburgueria que roda no navegador, sem servidor e sem internet (depois da primeira abertura).
 Os dados ficam no `localStorage` do navegador. **Não há sincronização entre aparelhos.**
+
+## O que a Fase 2 acrescenta
+Aba **Estoque** com: cadastro e edição de insumos (categoria, medida em g/ml/un, unidade de compra incluindo embalagem, estoque mínimo, arquivar sem perder histórico),
+compras com custo médio ponderado, perdas e desperdícios, inventário físico com conferência antes de aplicar e histórico de movimentações com estorno.
+Regras: todo estoque muda por uma movimentação rastreável; nada é apagado (erros viram estorno); estoque negativo só com autorização e justificativa registradas;
+conversões antes dos cálculos; arredondamento só na tela. Os cálculos ficam em `js/calculations/` e são testados.
+Ainda **não** há fornecedores, fichas técnicas, produção, vendas ou financeiro.
 
 ## O que a Fase 1 entrega
 Estrutura de arquivos, tema azul e dourado (claro/escuro/automático), navegação, armazenamento central com validação e migração,
@@ -15,7 +22,7 @@ O app precisa ser servido por um endereço web (não funciona clicando duas veze
 
 ## Testes
 Precisa do Node.js 20 ou mais novo. Na pasta do projeto: `node --test`
-Os 15 testes cobrem persistência, dado corrompido, migração, backup, restauração, duas abas, armazenamento cheio e validação.
+Os 36 testes cobrem armazenamento (persistência, dado corrompido, migração, backup, duas abas, armazenamento cheio) e estoque (conversões, custo médio, perdas, estoque insuficiente, estorno, duplicação, inventário, arquivar).
 
 ## Importante
 - Limpar os dados do navegador apaga os dados do app. Baixe um backup toda semana e guarde o arquivo fora do celular.
@@ -24,4 +31,4 @@ Os 15 testes cobrem persistência, dado corrompido, migração, backup, restaura
 - Os dois apps de teste que você já abriu pelo Claude (financeiro e estoque) são independentes e não são alterados.
 
 ## Estrutura
-`index.html`, `manifest.json`, `sw.js`, `css/styles.css`, `js/` (`app.js`, `router.js`, `storage.js`, `utils.js`, `modules/`, `calculations/` vazio até a Fase 2), `tests/`, `assets/icons/`.
+`index.html`, `manifest.json`, `sw.js`, `css/styles.css`, `js/` (`app.js`, `router.js`, `storage.js`, `utils.js`, `modules/`, `calculations/`), `tests/`, `assets/icons/`.

@@ -36,3 +36,25 @@ export function baixarArquivo(nome, texto, tipo = 'application/json') {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
+
+// Interpreta números digitados no padrão brasileiro ("1.234,56" ou "12,5"). Vazio ou inválido vira NaN.
+export function parseNum(v) {
+  let s = String(v ?? '').trim();
+  if (!s) return NaN;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  return /^-?\d*\.?\d+$/.test(s) ? Number(s) : NaN;
+}
+// Arredondamento só na apresentação.
+export const fmtMoeda = (v) => (+v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+export const fmtNum = (v) => (+v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+export function fmtQtd(base, tipo) {
+  const n = +base || 0;
+  if (tipo === 'massa') return Math.abs(n) >= 1000 ? `${fmtNum(n / 1000)} kg` : `${fmtNum(n)} g`;
+  if (tipo === 'volume') return Math.abs(n) >= 1000 ? `${fmtNum(n / 1000)} L` : `${fmtNum(n)} ml`;
+  return `${fmtNum(n)} un`;
+}
+export function fmtCustoUnit(custoBase, tipo) {
+  if (tipo === 'massa') return `${fmtMoeda(custoBase * 1000)}/kg`;
+  if (tipo === 'volume') return `${fmtMoeda(custoBase * 1000)}/L`;
+  return `${fmtMoeda(custoBase)}/un`;
+}

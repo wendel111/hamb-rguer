@@ -1,0 +1,149 @@
+// Regras de estoque. Funções puras que alteram o objeto `dados` recebido (use dentro de store.atualizar).
+// Toda mudança de estoque passa por gravar(), que cria a movimentação correspondente.
+import { uid, agora } from '../utils.js';
+import { paraBase, custoPorBase, BASE_POR_TIPO } from './units.js';
+
+const EPS = 1e-9;
+export const SINAIS = { estoque_inicial: 1, compra: 1, ajuste_positivo: 1, perda: -1, ajuste_negativo: -1, consumo_producao: -1 };
+export const ROTULOS = { estoque_inicial: 'Estoque inicial', compra: 'Compra', consumo_producao: 'Consumo de produção', perda: 'Perda', ajuste_positivo: 'Ajuste (+)', ajuste_negativo: 'Ajuste (−)', estorno: 'Estorno' };
+export const CATEGORIAS = ['Carnes', 'Pães', 'Queijos e frios', 'Hortifrúti', 'Molhos e temperos', 'Embalagens', 'Bebidas', 'Outros'];
+
+function erro(msg, codigo) { const e = new Error(msg); if (codigo) e.code = codigo; return e; }
+
+export function custoMedioPonderado({ estoqueAnterior, custoAnterior, qtdCompra, custoTotal, custoConhecido = true }) {
+  if (!Number.isFinite(qtdCompra) || !(qtdCompra > 0)) throw erro('A quantidade da compra deve ser maior que zero.');
+  if (!Number.isFinite(custoTotal) || custoTotal < 0) throw erro('O valor da compra não pode ser negativo.');
+  if (!custoConhecido || !(estoqueAnterior > 0)) return custoTotal / qtdCompra;
+  return (estoqueAnterior * custoAnterior + custoTotal) / (estoqueAnterior + qtdCompra);
+}
+
+function gravar(dados, ins, m) {
+  const novo = ins.estoqueAtual + m.delta;
+  let autorizado = false;
+  if (novo < -EPS) {
+    if (!m.permitirNegativo) throw erro(`Estoque insuficiente de ${ins.nome}.`, 'ESTOQUE_INSUFICIENTE');
+    if (!String(m.justificativaNegativo || '').trim()) throw erro('Para deixar o estoque negativo, escreva a justificativa.', 'JUSTIFICATIVA');
+    autorizado = true;
+  }
+  ins.estoqueAtual = Math.abs(novo) < EPS ? 0 : novo;
+  if (m.custoMedioNovo !== undefined) ins.custoMedio = m.custoMedioNovo;
+  if (m.custoConhecidoNovo !== undefined) ins.custoConhecido = m.custoConhecidoNovo;
+  const mov = {
+    id: uid(), insumoId: ins.id, insumoNome: ins.nome, tipo: m.tipo, quantidade: Math.abs(m.delta), delta: m.delta,
+    custoTotal: m.custoTotal, custoMedioApos: ins.custoMedio, estoqueApos: ins.estoqueAtual, em: agora(),
+    descricao: m.descricao || '', origemId: m.origemId ?? null, estornoDe: m.estornoDe ?? null, estornadoPor: null,
+    negativoAutorizado: autorizado, justificativaNegativo: autorizado ? String(m.justificativaNegativo).trim() : '',
+  };
+  dados.movimentos.push(mov);
+  return mov;
+}
+
+const achar = (dados, id) => {
+  const i = dados.insumos.find((x) => x.id === id);
+  if (!i) throw erro('Insumo não encontrado.');
+  return i;
+};
+
+// quantidade e custoTotal sempre positivos; quantidade já na unidade-base.
+export function registrarMovimento(dados, p) {
+  const ins = achar(dados, p.insumoId);
+  if (!(p.tipo in SINAIS)) throw erro('Tipo de movimentação inválido.');
+  if (!ins.ativo) throw erro(`${ins.nome} está arquivado. Reative o insumo para movimentar.`);
+  if (!Number.isFinite(p.quantidade) || !(p.quantidade > 0)) throw erro('A quantidade deve ser maior que zero.');
+  const sinal = SINAIS[p.tipo];
+  const m = { ...p, delta: sinal * p.quantidade, custoTotal: p.custoTotal ?? 0 };
+  if (p.tipo === 'compra' || p.tipo === 'estoque_inicial') {
+    if (!Number.isFinite(m.custoTotal) || m.custoTotal < 0) throw erro('O valor não pode ser negativo.');
+    if (p.tipo === 'compra' && !(m.custoTotal > 0)) throw erro('O valor da compra deve ser maior que zero.');
+    if (m.custoTotal > 0) {
+      m.custoMedioNovo = custoMedioPonderado({ estoqueAnterior: ins.estoqueAtual, custoAnterior: ins.custoMedio, qtdCompra: p.quantidade, custoTotal: m.custoTotal, custoConhecido: ins.custoConhecido });
+      m.custoConhecidoNovo = true;
+    }
+  } else {
+    m.custoTotal = p.quantidade * ins.custoMedio; // saídas e ajustes valem o custo médio do momento
+  }
+  return gravar(dados, ins, m);
+}
+
+// Cria uma movimentação inversa que aponta para a original. A original nunca é apagada.
+export function estornar(dados, movId, motivo, opcoes = {}) {
+  const o = dados.movimentos.find((x) => x.id === movId);
+  if (!o) throw erro('Movimentação não encontrada.');
+  if (o.tipo === 'estorno') throw erro('Um estorno não pode ser estornado.');
+  if (o.estornadoPor) throw erro('Esta movimentação já foi estornada.');
+  if (!String(motivo || '').trim()) throw erro('Informe o motivo do estorno.');
+  const ins = achar(dados, o.insumoId);
+  const delta = -o.delta;
+  const m = { tipo: 'estorno', delta, custoTotal: o.custoTotal, descricao: `Estorno: ${motivo.trim()}`, origemId: o.id, estornoDe: o.id, ...opcoes };
+  if (o.tipo === 'compra' || o.tipo === 'estoque_inicial') {
+    const restante = ins.estoqueAtual + delta;
+    const valor = ins.estoqueAtual * ins.custoMedio - o.custoTotal;
+    if (restante > EPS && ins.custoConhecido && valor >= 0) m.custoMedioNovo = valor / restante;
+  }
+  const mov = gravar(dados, ins, m);
+  o.estornadoPor = mov.id;
+  return mov;
+}
+
+export function criarInsumo(dados, f) {
+  const nome = String(f.nome || '').trim();
+  if (!nome) throw erro('Digite o nome do insumo.');
+  if (dados.insumos.some((i) => i.ativo && i.nome.toLowerCase() === nome.toLowerCase())) throw erro(`Já existe um insumo ativo chamado "${nome}".`);
+  if (!BASE_POR_TIPO[f.tipo]) throw erro('Escolha como o insumo é medido.');
+  if (!(f.estoqueMinimo >= 0)) throw erro('O estoque mínimo não pode ser negativo.');
+  const ins = {
+    id: uid(), nome, categoria: f.categoria || 'Outros', tipo: f.tipo, unidadeCompra: f.unidadeCompra,
+    conteudoEmbalagem: f.unidadeCompra === 'emb' ? f.conteudoEmbalagem : null, estoqueMinimo: f.estoqueMinimo || 0,
+    estoqueAtual: 0, custoMedio: 0, custoConhecido: false, ativo: true, criadoEm: agora(),
+  };
+  if (f.unidadeCompra === 'emb' && !(f.conteudoEmbalagem > 0)) throw erro('Informe quanto vem em cada embalagem.');
+  paraBase(1, f.unidadeCompra, ins); // valida a unidade
+  dados.insumos.push(ins);
+  if (f.qtdInicial > 0) {
+    const custoUnit = Number.isFinite(f.custoUnitInicial) ? f.custoUnitInicial : 0;
+    if (custoUnit < 0) throw erro('O custo não pode ser negativo.');
+    registrarMovimento(dados, { insumoId: ins.id, tipo: 'estoque_inicial', quantidade: paraBase(f.qtdInicial, f.unidadeCompra, ins), custoTotal: f.qtdInicial * custoUnit, descricao: 'Estoque inicial' });
+  }
+  return ins;
+}
+
+// Não altera estoque nem tipo de medida: estoque só muda por movimentação.
+export function editarInsumo(dados, id, f) {
+  const ins = achar(dados, id);
+  const nome = String(f.nome || '').trim();
+  if (!nome) throw erro('Digite o nome do insumo.');
+  if (dados.insumos.some((i) => i.id !== id && i.ativo && i.nome.toLowerCase() === nome.toLowerCase())) throw erro(`Já existe um insumo ativo chamado "${nome}".`);
+  if (!(f.estoqueMinimo >= 0)) throw erro('O estoque mínimo não pode ser negativo.');
+  if (f.unidadeCompra === 'emb' && !(f.conteudoEmbalagem > 0)) throw erro('Informe quanto vem em cada embalagem.');
+  Object.assign(ins, { nome, categoria: f.categoria || ins.categoria, unidadeCompra: f.unidadeCompra, conteudoEmbalagem: f.unidadeCompra === 'emb' ? f.conteudoEmbalagem : null, estoqueMinimo: f.estoqueMinimo });
+  paraBase(1, ins.unidadeCompra, ins);
+  return ins;
+}
+
+export function definirAtivo(dados, id, ativo) {
+  const ins = achar(dados, id);
+  if (ativo && dados.insumos.some((i) => i.id !== id && i.ativo && i.nome.toLowerCase() === ins.nome.toLowerCase())) throw erro(`Já existe outro insumo ativo chamado "${ins.nome}".`);
+  ins.ativo = ativo;
+  return ins;
+}
+
+export function diferencasInventario(insumos, contagens) {
+  return insumos.filter((i) => i.ativo && Number.isFinite(contagens[i.id]))
+    .map((i) => ({ insumo: i, sistema: i.estoqueAtual, contado: contagens[i.id], diff: contagens[i.id] - i.estoqueAtual }))
+    .filter((d) => Math.abs(d.diff) > EPS);
+}
+
+export function aplicarInventario(dados, contagens, justificativa) {
+  for (const v of Object.values(contagens)) if (Number.isFinite(v) && v < 0) throw erro('A contagem não pode ser negativa.');
+  const difs = diferencasInventario(dados.insumos, contagens);
+  if (!difs.length) return [];
+  if (!String(justificativa || '').trim()) throw erro('Escreva a justificativa da correção de estoque.');
+  return difs.map((d) => registrarMovimento(dados, {
+    insumoId: d.insumo.id, tipo: d.diff > 0 ? 'ajuste_positivo' : 'ajuste_negativo', quantidade: Math.abs(d.diff),
+    descricao: `Inventário: sistema ${d.sistema}, contado ${d.contado}. ${justificativa.trim()}`,
+  }));
+}
+
+export const valorEstoque = (insumos) => insumos.filter((i) => i.ativo).reduce((a, i) => a + Math.max(0, i.estoqueAtual) * i.custoMedio, 0);
+export const abaixoDoMinimo = (insumos) => insumos.filter((i) => i.ativo && i.estoqueMinimo > 0 && i.estoqueAtual <= i.estoqueMinimo);
+export const comprasRecentes = (movs, n = 5) => movs.filter((m) => m.tipo === 'compra' && !m.estornadoPor).slice(-n).reverse();

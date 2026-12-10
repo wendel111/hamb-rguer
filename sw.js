@@ -1,8 +1,8 @@
 // Service Worker: guarda os arquivos do app para abrir sem internet. Não mexe nos dados do usuário.
 // Ao alterar qualquer arquivo do app, aumente o número de VERSAO para forçar a atualização.
-const VERSAO = 'wburger-shell-v1';
+const VERSAO = 'wburger-shell-v2';
 const ARQUIVOS = ['./', './index.html', './manifest.json', './css/styles.css', './js/app.js', './js/router.js', './js/storage.js', './js/utils.js',
-  './js/modules/dashboard.js', './js/modules/settings.js', './assets/icons/icon.svg', './assets/icons/icon-192.png', './assets/icons/icon-512.png'];
+  './js/calculations/units.js', './js/calculations/inventory.js', './js/modules/dashboard.js', './js/modules/ingredients.js', './js/modules/inventory.js', './js/modules/settings.js', './assets/icons/icon.svg', './assets/icons/icon-192.png', './assets/icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSAO).then((c) => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));

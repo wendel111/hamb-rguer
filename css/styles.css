@@ -33,3 +33,16 @@ nav svg{width:22px;height:22px}
 .toast.erro{border-left-color:var(--bad)}
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 @media print{nav,#toasts{display:none}}
+.seg{display:flex;gap:6px;overflow-x:auto;padding:4px 0 8px}
+.seg button{width:auto;margin:0;padding:8px 14px;background:transparent;color:var(--ink);border:1px solid var(--line);white-space:nowrap;font-size:14px}
+.seg button.on{background:var(--gold);border-color:var(--gold);color:#0b1f4d}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.item{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}
+.item:last-child{border-bottom:0}
+.item .dir{text-align:right}
+.badge{display:inline-block;background:var(--bad);color:#fff;border-radius:8px;padding:1px 8px;font-size:12px;font-weight:700}
+.badge.cinza{background:var(--mut)}
+.pos{color:var(--ok);font-weight:700}.neg{color:var(--bad);font-weight:700}
+button.mini{width:auto;margin:6px 0 0 6px;padding:6px 10px;font-size:13px}
+.chk{display:flex;gap:8px;align-items:center;margin-top:12px;color:var(--ink);font-size:15px}
+.chk input{width:auto}

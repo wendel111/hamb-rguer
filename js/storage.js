@@ -119,7 +119,7 @@ export function criarStore(backend) {
       if (b != null) { const m = migrar(JSON.parse(b)); if (m.ok && !validar(m.dados).length) atual = m.dados; }
     } catch { /* usa a versão em memória */ }
     const copia = structuredClone(atual);
-    try { fn(copia); } catch (e) { return { ok: false, erro: e.message }; }
+    try { fn(copia); } catch (e) { return { ok: false, erro: e.message, codigo: e.code }; }
     if (descricaoLog) copia.log.push({ id: uid(), em: agora(), descricao: descricaoLog });
     copia.revision = (atual.revision || 0) + 1;
     copia.atualizadoEm = agora();
