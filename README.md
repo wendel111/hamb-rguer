@@ -11,27 +11,29 @@ O sistema **não vem com dados de exemplo**. Tudo o que aparece nas telas foi ca
 
 | Área | Para quê serve |
 | --- | --- |
-| **Início** | Resumo do dia e do período escolhido: vendas, faturamento, CMV, margem de contribuição, saldo financeiro, alertas, estoque, compras recentes e mais vendidos. |
-| **Estoque** | Insumos, compras com custo médio, perdas, inventário físico e histórico de movimentações com estorno. |
+| **Início** | Resumo do dia e do período escolhido: vendas, faturamento líquido, CMV, lucro bruto, caixa, resultado (DRE), alertas, estoque, compras recentes e mais vendidos. |
+| **Estoque** | Insumos, compras com custo médio e situação do pagamento (à vista, pendente ou parcial), perdas, inventário físico e histórico de movimentações com estorno. |
 | **Cardápio** | Fichas técnicas, produtos vendáveis e produção de preparos em lote. |
-| **Vender** | Carrinho, forma de pagamento, desconto, baixa automática de estoque e histórico de vendas com cancelamento. |
-| **Financeiro** | Receitas, despesas, contas a pagar/receber, filtros por período e resumo por categoria. |
+| **Vender** | Carrinho, desconto em R$ ou %, pagamento dividido entre formas, troco, baixa automática de estoque e histórico de vendas com cancelamento. |
+| **Financeiro** | Fluxo de caixa (pagamentos efetivos), contas a pagar/receber com pagamentos parciais, lançamentos e resumo por categoria. |
 | **Fornecedores** | Contatos e resumo das compras vinculadas a cada fornecedor. |
-| **Relatórios** | DRE simplificada, CMV, lucro, ticket médio, produtos mais vendidos, formas de pagamento, estoque e exportação CSV. |
+| **Relatórios** | DRE gerencial (operação, juros e o que fica fora do resultado), CMV, ticket médio, produtos mais vendidos, formas de pagamento, estoque e exportação CSV. |
 | **Configurações** | Nome, tema, meta de CMV, backup/restauração, diagnóstico do armazenamento e histórico de alterações. |
 
 ### Regras importantes (para os números serem confiáveis)
 
 1. **Todo estoque muda por uma movimentação rastreável.** Compra, perda, produção, venda, ajuste e estorno ficam no histórico.
 2. **Nada é apagado.** Um erro vira estorno ou cancelamento, com motivo. O lançamento original continua visível.
-3. **Custo médio ponderado.** Cada compra recalcula o custo médio do insumo. As saídas usam o custo médio do momento.
+3. **Custo médio ponderado.** Cada compra recalcula o custo médio do insumo. As saídas usam o custo médio do momento. Um estorno devolve (ou retira) exatamente o valor histórico do movimento original, nunca o custo atual.
 4. **Venda consome os insumos da ficha técnica.** O CMV da venda é congelado no momento em que ela é registrada; mudanças futuras de preço não alteram o passado.
 5. **Produto sem ficha** (bebida, revenda) usa o custo informado no cadastro e não baixa insumos.
 6. **Produção** é só para fichas do tipo “Preparo (vira insumo)”, como molhos e blends. Produzir consome os insumos da ficha e dá entrada no insumo de saída. Itens do cardápio consomem insumos diretamente na venda, sem precisar produzir antes. Cada unidade vendida consome **uma porção** da ficha (quantidade da receita ÷ rendimento). Uma produção errada é desfeita em **Cardápio → Produção → Cancelar produção**, que estorna tudo de uma vez.
 7. **Estoque negativo** exige autorização e justificativa, que ficam registradas na movimentação.
-8. **Compra de insumo não é despesa.** Ela vira estoque. A despesa aparece no CMV quando o insumo é vendido. Despesas operacionais (aluguel, gás, energia etc.) são lançadas no Financeiro.
+8. **Compra de insumo não é despesa.** Ela vira estoque e gera uma conta a pagar. O caixa só diminui quando o pagamento é registrado (à vista, parcial ou depois). O custo aparece no CMV quando o insumo é vendido. Despesas operacionais (aluguel, gás, energia etc.) são lançadas no Financeiro.
 9. **Cancelar venda** devolve o estoque por estorno, marca a venda como cancelada e cancela a receita financeira vinculada.
 10. **Movimentos de venda ou de produção não são estornados sozinhos** no Histórico: corrija pelo cancelamento da venda ou da produção.
+11. **Faturamento não é lucro, e caixa não é lucro.** Aporte, empréstimo, pagamento de principal e transferência entre contas não entram no resultado; juros aparecem separados. Veja [REGRAS-FINANCEIRAS.md](REGRAS-FINANCEIRAS.md).
+12. **Dinheiro é calculado em centavos inteiros.** Desconto é rateado entre os itens sem perder nem criar centavos; os pagamentos de uma venda precisam somar exatamente o total (troco só em dinheiro).
 
 ---
 
@@ -108,7 +110,8 @@ Precisa do **Node.js 20 ou mais novo**. Os testes cobrem:
 - conversões de unidade, custo médio, perdas, inventário, estorno e estoque negativo;
 - fichas técnicas, custo por porção, produtos, margem e produção de preparos;
 - vendas, CMV, desconto, estoque insuficiente, cancelamento e financeiro vinculado;
-- lançamentos financeiros, filtros por período, pendências e cancelamento.
+- lançamentos financeiros, filtros por período, pendências e cancelamento;
+- DRE gerencial, fluxo de caixa, compras a pagar, pagamentos parciais, rateio de desconto, pagamento dividido, precisão em centavos e preservação de dados antigos (Fase P1).
 
 > O test runner do Node não é necessário para usar o app. Ele serve para garantir que as contas continuam corretas depois de mudanças no código.
 
@@ -134,8 +137,11 @@ js/
     units.js          conversões (kg/g, L/ml, un/embalagem)
     inventory.js      custo médio, movimentações, inventário, estorno
     recipes.js        fichas, produtos, margem e produção
-    sales.js          vendas, CMV, cancelamento e resumos
-    finance.js        lançamentos, resumos e DRE
+    sales.js          vendas, desconto rateado, pagamentos, CMV, cancelamento e resumos
+    finance.js        lançamentos, naturezas, pagamentos e fluxo de caixa
+    purchases.js      compras de insumos com conta a pagar
+    dre.js            DRE gerencial
+    money.js          dinheiro em centavos, arredondamento e rateio
     suppliers.js      fornecedores
   modules/
     dashboard.js

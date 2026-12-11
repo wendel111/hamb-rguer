@@ -209,11 +209,11 @@ export function produzir(dados, { fichaId, lotes, observacao = '', permitirNegat
   if (!insumo) throw erro('O insumo de saída deste preparo não existe mais.');
   if (!insumo.ativo) throw erro(`O insumo "${insumo.nome}" está arquivado. Reative-o antes de produzir.`);
 
-  const custo = custoFicha(dados, ficha);
   const base = rendimentoBase(ficha);
   const quantidade = base * lotes;
   const producaoId = uid();
   const movimentosIds = [];
+  let custoConsumido = 0;
 
   for (const item of ficha.itens) {
     const ins = acharInsumo(dados, item.insumoId);
@@ -225,10 +225,13 @@ export function produzir(dados, { fichaId, lotes, observacao = '', permitirNegat
       origemId: producaoId, producaoId, permitirNegativo, justificativaNegativo,
     });
     movimentosIds.push(mov.id);
+    custoConsumido += mov.custoTotal;
   }
 
+  // A entrada do preparo vale exatamente o custo dos insumos consumidos (soma dos movimentos de consumo).
+  // Produzir não é venda: não gera CMV nem receita; o CMV só aparece quando o preparo for vendido.
   const entrada = registrarMovimento(dados, {
-    insumoId: insumo.id, tipo: 'producao', quantidade, custoTotal: custo.total * lotes,
+    insumoId: insumo.id, tipo: 'producao', quantidade, custoTotal: custoConsumido,
     descricao: `Produção de ${ficha.nome} (${lotes} ${lotes === 1 ? 'lote' : 'lotes'})`,
     origemId: producaoId, producaoId,
   });
@@ -237,7 +240,7 @@ export function produzir(dados, { fichaId, lotes, observacao = '', permitirNegat
   const producao = {
     id: producaoId, fichaId, fichaNome: ficha.nome, insumoProduzidoId: insumo.id, insumoNome: insumo.nome,
     lotes, quantidade, unidadeRendimento: ficha.unidadeRendimento,
-    custoTotal: custo.total * lotes, custoUnitarioBase: quantidade > 0 ? (custo.total * lotes) / quantidade : 0,
+    custoTotal: custoConsumido, custoUnitarioBase: quantidade > 0 ? custoConsumido / quantidade : 0,
     observacao: String(observacao || '').trim(), em: agora(), movimentosIds,
     cancelada: false, canceladaEm: null, motivoCancelamento: '',
   };

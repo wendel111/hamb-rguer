@@ -2,7 +2,7 @@
 import { uid, agora } from './utils.js';
 
 export const CHAVE = 'wburger-data-v1';
-export const VERSAO_ESQUEMA = 2;
+export const VERSAO_ESQUEMA = 3;
 export const COLECOES = ['insumos', 'fichas', 'produtos', 'producoes', 'movimentos', 'vendas', 'fornecedores', 'financeiro', 'log'];
 const TEMAS = ['auto', 'claro', 'escuro'];
 
@@ -49,6 +49,11 @@ const MIGRACOES = {
       producoes: Array.isArray(r.producoes) ? r.producoes : [],
     };
   },
+  // v3 (Fase P1, integridade financeira): só muda o número da versão. Nenhum registro é reescrito.
+  // Os campos novos (pagamentos, rateio de desconto, obrigação de compra) existem só nos registros criados
+  // a partir de agora; os antigos são lidos como estão. A troca de versão impede que uma aba com o código
+  // antigo grave por cima (proteção B8) e crie compras sem conta a pagar ou vendas sem pagamentos.
+  2: (r) => ({ ...r, schemaVersion: 3 }),
 };
 
 export function migrar(d) {

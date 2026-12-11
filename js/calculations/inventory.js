@@ -2,6 +2,8 @@
 // Toda mudança de estoque passa por gravar(), que cria a movimentação correspondente.
 import { uid, agora } from '../utils.js';
 import { paraBase, custoPorBase, BASE_POR_TIPO } from './units.js';
+import { valorPago } from './finance.js';
+import { formatarMoeda } from './money.js';
 
 const EPS = 1e-9;
 export const SINAIS = { estoque_inicial: 1, compra: 1, producao: 1, ajuste_positivo: 1, perda: -1, ajuste_negativo: -1, consumo_producao: -1, consumo_venda: -1 };
@@ -96,6 +98,12 @@ export function estornar(dados, movId, motivo, opcoes = {}) {
     if (b) throw erro(b.mensagem, b.codigo);
   }
   if (!String(motivo || '').trim()) throw erro('Informe o motivo do estorno.');
+  // Compra com obrigação financeira: só é estornada sem pagamentos, e a obrigação é cancelada junto.
+  let obrigacao = null;
+  if (o.tipo === 'compra') {
+    obrigacao = dados.financeiro.find((l) => l.origem === 'compra' && l.movimentoId === o.id && !l.cancelado) || null;
+    if (obrigacao && valorPago(obrigacao) > 0) throw erro(`Esta compra já tem ${formatarMoeda(valorPago(obrigacao))} pagos. Estorne os pagamentos dela em Financeiro → Contas a pagar antes de estornar a compra.`, 'COMPRA_PAGA');
+  }
   const ins = achar(dados, o.insumoId);
   const delta = -o.delta;
   const m = {
@@ -103,13 +111,18 @@ export function estornar(dados, movId, motivo, opcoes = {}) {
     origemId: o.id, estornoDe: o.id, fornecedorId: o.fornecedorId ?? null,
     vendaId: o.vendaId ?? null, producaoId: o.producaoId ?? null, ...extras,
   };
-  if (TIPOS_ENTRADA.includes(o.tipo)) {
-    const restante = ins.estoqueAtual + delta;
-    const valor = ins.estoqueAtual * ins.custoMedio - o.custoTotal;
-    if (restante > EPS && ins.custoConhecido && valor >= 0) m.custoMedioNovo = valor / restante;
-  }
+  // Custo médio: o estorno devolve (ou retira) exatamente o valor HISTÓRICO do movimento original, nunca o custo atual.
+  // Entradas estornadas saem pelo custo da entrada; saídas estornadas voltam pelo custo com que saíram.
+  const restante = ins.estoqueAtual + delta;
+  const valor = ins.estoqueAtual * ins.custoMedio + Math.sign(delta) * o.custoTotal;
+  if (restante > EPS && ins.custoConhecido && valor >= -EPS) m.custoMedioNovo = Math.max(0, valor) / restante;
   const mov = gravar(dados, ins, m);
   o.estornadoPor = mov.id;
+  if (obrigacao) {
+    obrigacao.cancelado = true;
+    obrigacao.canceladoEm = agora();
+    obrigacao.motivoCancelamento = `Compra estornada: ${motivo.trim()}`;
+  }
   return mov;
 }
 
@@ -170,6 +183,19 @@ export function aplicarInventario(dados, contagens, justificativa) {
     insumoId: d.insumo.id, tipo: d.diff > 0 ? 'ajuste_positivo' : 'ajuste_negativo', quantidade: Math.abs(d.diff),
     descricao: `Inventário: sistema ${d.sistema}, contado ${d.contado}. ${justificativa.trim()}`,
   }));
+}
+
+// Valor do estoque pelos movimentos (entradas − saídas, cada um pelo seu custo histórico) comparado com
+// saldo × custo médio. Com custo médio ponderado os dois coincidem; diferença indica estoque sem custo conhecido
+// ou saldo negativo no meio do caminho.
+export function conciliacaoValorEstoque(dados) {
+  return dados.insumos.map((ins) => {
+    const movs = dados.movimentos.filter((m) => m.insumoId === ins.id);
+    const quantidade = movs.reduce((a, m) => a + m.delta, 0);
+    const valorMovimentos = movs.reduce((a, m) => a + Math.sign(m.delta) * (m.custoTotal || 0), 0);
+    const valorSaldo = ins.estoqueAtual * ins.custoMedio;
+    return { insumoId: ins.id, nome: ins.nome, quantidade, estoqueAtual: ins.estoqueAtual, valorMovimentos, valorSaldo, diferenca: valorSaldo - valorMovimentos };
+  });
 }
 
 export const valorEstoque = (insumos) => insumos.filter((i) => i.ativo).reduce((a, i) => a + Math.max(0, i.estoqueAtual) * i.custoMedio, 0);

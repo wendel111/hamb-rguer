@@ -1,9 +1,11 @@
-// Vendas: baixa os insumos pela ficha do produto, guarda o custo do momento e gera a receita financeira.
+// Vendas: baixa os insumos pela ficha do produto, congela preços, desconto e custo do momento e gera a receita financeira.
+// Dinheiro em centavos inteiros (money.js); a venda guarda reais com 2 casas.
 import { uid, agora, noIntervalo } from '../utils.js';
 import { paraBase } from './units.js';
 import { registrarMovimento, estornar } from './inventory.js';
-import { acharProduto, acharFicha, custoProduto } from './recipes.js';
-import { criarLancamento } from './finance.js';
+import { acharProduto, acharFicha } from './recipes.js';
+import { criarLancamento, FORMAS_PAGAMENTO } from './finance.js';
+import { centavos, reais, arredInt, ratear, formatarMoeda } from './money.js';
 
 const erro = (msg, codigo) => { const e = new Error(msg); if (codigo) e.code = codigo; return e; };
 
@@ -17,9 +19,65 @@ export function rendimentoDaFicha(ficha) {
 // Quantidade-base consumida de um insumo: (quantidade na receita ÷ porções da receita) × unidades vendidas.
 export const consumoPorVenda = (baseNaReceita, rendimento, unidadesVendidas) => (baseNaReceita / rendimento) * unidadesVendidas;
 
+// Desconto da venda em centavos. Aceita valor fixo (`desconto`, em reais) OU percentual (`descontoPercentual`).
+export function calcularDesconto(subtotalC, { desconto, descontoPercentual } = {}) {
+  const temValor = desconto !== undefined && desconto !== null && desconto !== '' && Number(desconto) !== 0;
+  const temPct = descontoPercentual !== undefined && descontoPercentual !== null && descontoPercentual !== '' && Number(descontoPercentual) !== 0;
+  if (temValor && temPct) throw erro('Use desconto em reais OU em percentual, não os dois.', 'DESCONTO_DUPLO');
+  if (temPct) {
+    const pct = Number(descontoPercentual);
+    if (!Number.isFinite(pct)) throw erro('O percentual de desconto é inválido.');
+    if (pct < 0) throw erro('O desconto não pode ser negativo.');
+    if (pct > 100) throw erro('O desconto não pode ser maior que 100%.');
+    return { descontoC: arredInt((subtotalC * pct) / 100), tipo: 'percentual', percentual: pct };
+  }
+  const c = temValor ? centavos(desconto) : 0;
+  if (!Number.isFinite(c)) throw erro('O valor do desconto é inválido.');
+  if (c < 0) throw erro('O desconto não pode ser negativo.');
+  if (c > subtotalC) throw erro('O desconto não pode ser maior que o subtotal.');
+  return { descontoC: c, tipo: c > 0 ? 'valor' : null, percentual: null };
+}
+
+// Confere os pagamentos contra o valor devido. Regra explícita de troco: só pagamento em Dinheiro pode
+// receber mais que a sua parte (o excesso vira troco). A soma das partes tem de ser exatamente o total.
+export function conferirPagamentos(totalC, linhas) {
+  if (totalC === 0) {
+    if ((linhas || []).some((l) => centavos(l.valor) > 0)) throw erro('Esta venda está zerada e não pode ter pagamento.', 'PAGAMENTO_ACIMA');
+    return { pagamentos: [], trocoC: 0 };
+  }
+  if (!Array.isArray(linhas) || !linhas.length) throw erro('Informe a forma de pagamento.', 'SEM_PAGAMENTO');
+  let somaC = 0, trocoC = 0;
+  const pagamentos = linhas.map((l) => {
+    const forma = String(l.forma || '').trim();
+    if (!FORMAS_PAGAMENTO.includes(forma)) throw erro(`Forma de pagamento inválida: "${forma || 'vazia'}".`, 'FORMA_INVALIDA');
+    const c = centavos(l.valor);
+    if (!Number.isFinite(c)) throw erro(`O valor pago em ${forma} é inválido.`, 'VALOR_INVALIDO');
+    if (c < 0) throw erro(`O valor pago em ${forma} não pode ser negativo.`, 'VALOR_NEGATIVO');
+    if (c === 0) throw erro(`O valor pago em ${forma} deve ser maior que zero (remova a linha vazia).`, 'VALOR_ZERO');
+    const p = { forma, valor: reais(c) };
+    const temRecebido = l.recebido !== undefined && l.recebido !== null && l.recebido !== '';
+    if (temRecebido) {
+      const rc = centavos(l.recebido);
+      if (!Number.isFinite(rc) || rc < 0) throw erro('O valor recebido é inválido.', 'VALOR_INVALIDO');
+      if (forma !== 'Dinheiro' && rc !== c) throw erro(`Só pagamento em Dinheiro pode ter troco. Em ${forma}, o valor recebido deve ser igual à parte paga.`, 'PAGAMENTO_ACIMA');
+      if (rc < c) throw erro('O valor recebido em dinheiro é menor que a parte paga em dinheiro.', 'PAGAMENTO_INSUFICIENTE');
+      if (rc > c) { p.recebido = reais(rc); p.troco = reais(rc - c); trocoC += rc - c; }
+    }
+    somaC += c;
+    return p;
+  });
+  if (somaC > totalC) throw erro(`Os pagamentos somam ${formatarMoeda(reais(somaC))}, mais que o total de ${formatarMoeda(reais(totalC))}. Para dar troco, informe o valor recebido em dinheiro.`, 'PAGAMENTO_ACIMA');
+  if (somaC < totalC) throw erro(`Faltam ${formatarMoeda(reais(totalC - somaC))} para fechar o total de ${formatarMoeda(reais(totalC))}.`, 'PAGAMENTO_INSUFICIENTE');
+  return { pagamentos, trocoC };
+}
+
+// Pagamentos de uma venda (vendas antigas têm só `formaPagamento`).
+export const pagamentosDaVenda = (v) => (Array.isArray(v.pagamentos) ? v.pagamentos : (v.total > 0 ? [{ forma: v.formaPagamento || 'Outro', valor: v.total }] : []));
+
 export function criarVenda(dados, p) {
   const entradas = Array.isArray(p.itens) ? p.itens : [];
   if (!entradas.length) throw erro('Inclua pelo menos um produto na venda.');
+  if (p.chave && dados.vendas.some((v) => v.chave === p.chave)) throw erro('Esta venda já foi registrada (pedido repetido). Nada foi gravado de novo.', 'VENDA_DUPLICADA');
   const agrupado = new Map();
   for (const item of entradas) {
     const produto = acharProduto(dados, item.produtoId);
@@ -28,34 +86,44 @@ export function criarVenda(dados, p) {
     agrupado.set(produto.id, (agrupado.get(produto.id) || 0) + item.quantidade);
   }
 
+  // 1ª passada: preços congelados e validações (nada é gravado ainda).
+  const linhas = [];
+  for (const [produtoId, quantidade] of agrupado) {
+    const produto = acharProduto(dados, produtoId);
+    const precoC = centavos(produto.precoVenda);
+    if (!Number.isFinite(precoC) || precoC < 0) throw erro(`O preço de "${produto.nome}" é inválido.`);
+    let ficha = null, rendimento = null;
+    if (produto.fichaId) {
+      ficha = acharFicha(dados, produto.fichaId);
+      if (!ficha.ativo) throw erro(`A ficha "${ficha.nome}" está arquivada. Reative-a antes de vender "${produto.nome}".`);
+      if (ficha.tipo !== 'produto') throw erro(`A ficha "${ficha.nome}" é um preparo e não pode ser vendida diretamente.`);
+      rendimento = rendimentoDaFicha(ficha);
+    }
+    linhas.push({ produto, quantidade, precoC, brutoC: arredInt(precoC * quantidade), ficha, rendimento });
+  }
+  const subtotalC = linhas.reduce((a, l) => a + l.brutoC, 0);
+  const { descontoC, tipo: descontoTipo, percentual } = calcularDesconto(subtotalC, p);
+  const totalC = subtotalC - descontoC;
+  const rateio = ratear(descontoC, linhas.map((l) => l.brutoC));
+  const linhasPag = Array.isArray(p.pagamentos) && p.pagamentos.length
+    ? p.pagamentos
+    : (totalC > 0 ? [{ forma: p.formaPagamento || 'Dinheiro', valor: reais(totalC), recebido: p.valorRecebido }] : []);
+  const { pagamentos, trocoC } = conferirPagamentos(totalC, linhasPag);
+
+  // 2ª passada: baixa de estoque. O CMV de cada item é a soma do custo dos movimentos que ele gerou.
   const numero = Math.max(0, ...dados.vendas.map((v) => v.numero || 0)) + 1;
   const vendaId = uid();
   const itens = [];
   const movimentosIds = [];
-  let subtotal = 0, custoTotal = 0;
-
-  for (const [produtoId, quantidade] of agrupado) {
-    const produto = acharProduto(dados, produtoId);
-    const { custo } = custoProduto(dados, produto);
-    const precoUnitario = produto.precoVenda;
-    subtotal += precoUnitario * quantidade;
-    custoTotal += custo * quantidade;
-    const itemVenda = {
-      produtoId, produtoNome: produto.nome, quantidade, precoUnitario, custoUnitario: custo,
-      fichaId: produto.fichaId || null,
-    };
-    itens.push(itemVenda);
-
-    if (produto.fichaId) {
-      const ficha = acharFicha(dados, produto.fichaId);
-      if (!ficha.ativo) throw erro(`A ficha "${ficha.nome}" está arquivada. Reative-a antes de vender "${produto.nome}".`);
-      if (ficha.tipo !== 'produto') throw erro(`A ficha "${ficha.nome}" é um preparo e não pode ser vendida diretamente.`);
-      const rendimento = rendimentoDaFicha(ficha);
-      // Guarda o rendimento usado na baixa: o diagnóstico do B1 separa vendas novas (corretas) das antigas.
-      itemVenda.rendimentoFicha = rendimento;
+  let custoTotal = 0, custoIncompleto = false;
+  linhas.forEach((l, idx) => {
+    const { produto, quantidade, ficha, rendimento } = l;
+    let custoItem = 0, incompleto = false;
+    if (ficha) {
       for (const item of ficha.itens) {
         const insumo = dados.insumos.find((i) => i.id === item.insumoId);
         if (!insumo) throw erro(`Um insumo da ficha "${ficha.nome}" não existe mais.`);
+        if (!insumo.custoConhecido) incompleto = true;
         // A ficha descreve a receita inteira; cada unidade vendida consome uma porção (receita ÷ rendimento).
         const qtd = consumoPorVenda(paraBase(item.quantidade, item.unidade, insumo), rendimento, quantidade);
         const mov = registrarMovimento(dados, {
@@ -65,28 +133,45 @@ export function criarVenda(dados, p) {
           permitirNegativo: p.permitirNegativo,
           justificativaNegativo: p.justificativaNegativo,
         });
+        custoItem += mov.custoTotal;
         movimentosIds.push(mov.id);
       }
+    } else {
+      custoItem = (produto.custoManual || 0) * quantidade;
+      incompleto = !(produto.custoManual > 0);
     }
-  }
+    custoTotal += custoItem;
+    custoIncompleto = custoIncompleto || incompleto;
+    const itemVenda = {
+      produtoId: produto.id, produtoNome: produto.nome, quantidade,
+      precoUnitario: reais(l.precoC), valorBruto: reais(l.brutoC),
+      descontoRateado: reais(rateio[idx]), valorLiquido: reais(l.brutoC - rateio[idx]),
+      custoUnitario: quantidade > 0 ? custoItem / quantidade : 0, custoTotal: custoItem,
+      custoIncompleto: incompleto, fichaId: produto.fichaId || null,
+    };
+    // Guarda o rendimento usado na baixa: o diagnóstico do B1 separa vendas novas (corretas) das antigas.
+    if (ficha) itemVenda.rendimentoFicha = rendimento;
+    itens.push(itemVenda);
+  });
 
-  const desconto = Number(p.desconto) || 0;
-  if (desconto < 0) throw erro('O desconto não pode ser negativo.');
-  if (desconto > subtotal + 1e-9) throw erro('O desconto não pode ser maior que o subtotal.');
-  const total = Math.max(0, subtotal - desconto);
-
+  const formas = [...new Set(pagamentos.map((x) => x.forma))];
+  const total = reais(totalC);
   const venda = {
-    id: vendaId, numero, em: agora(), itens, subtotal, desconto, total,
-    custoTotal, lucro: total - custoTotal, formaPagamento: p.formaPagamento || 'Dinheiro',
+    id: vendaId, numero, em: agora(), itens,
+    subtotal: reais(subtotalC), desconto: reais(descontoC), descontoTipo, descontoPercentual: percentual, total,
+    custoTotal, custoIncompleto, lucro: total - custoTotal,
+    formaPagamento: formas.length > 1 ? 'Dividido' : (formas[0] || p.formaPagamento || 'Dinheiro'),
+    pagamentos, troco: reais(trocoC), chave: p.chave || null, versaoCalculo: 2,
     observacao: String(p.observacao || '').trim(), movimentosIds, cancelada: false,
     canceladaEm: null, motivoCancelamento: '',
   };
   dados.vendas.push(venda);
 
-  if (total > 0) {
+  if (totalC > 0) {
     criarLancamento(dados, {
       tipo: 'receita', categoria: 'Vendas', descricao: `Venda #${numero}`,
-      valor: total, em: venda.em, pago: true, formaPagamento: venda.formaPagamento,
+      valor: total, em: venda.em, formaPagamento: venda.formaPagamento,
+      pagamentos: pagamentos.map((x) => ({ valor: x.valor, em: venda.em, forma: x.forma })),
       origem: 'venda', vendaId,
     });
   }
@@ -120,38 +205,60 @@ export function cancelarVenda(dados, vendaId, motivo) {
   return venda;
 }
 
+
 export const vendasDoPeriodo = (vendas, de, ate) =>
   vendas.filter((v) => !v.cancelada && noIntervalo(v.em, de, ate));
 
+// Desconto por item de uma venda. Vendas antigas não guardavam o rateio: ele é calculado aqui só para leitura
+// (mesma regra determinística), sem alterar o registro.
+export function itensComRateio(v) {
+  const itens = v.itens || [];
+  if (itens.every((i) => i.valorLiquido !== undefined)) return itens;
+  const brutos = itens.map((i) => centavos((i.precoUnitario || 0) * (i.quantidade || 0)) || 0);
+  const somaBrutos = brutos.reduce((a, b) => a + b, 0);
+  const descC = Math.min(centavos(v.desconto || 0) || 0, somaBrutos);
+  const partes = somaBrutos > 0 ? ratear(descC, brutos) : brutos.map(() => 0);
+  return itens.map((i, k) => ({ ...i, valorBruto: reais(brutos[k]), descontoRateado: reais(partes[k]), valorLiquido: reais(brutos[k] - partes[k]) }));
+}
+
 export function resumoVendas(vendas, de, ate) {
   const lista = vendasDoPeriodo(vendas, de, ate);
-  let receita = 0, custo = 0, itens = 0;
+  let receitaC = 0, brutoC = 0, descontoC = 0, custo = 0, itens = 0, semCusto = 0;
   const porForma = {};
   const produtos = new Map();
 
   for (const v of lista) {
-    receita += v.total || 0;
-    custo += v.custoTotal || 0;
-    const forma = v.formaPagamento || 'Outro';
-    porForma[forma] = (porForma[forma] || 0) + (v.total || 0);
-    for (const item of v.itens || []) {
+    receitaC += centavos(v.total || 0) || 0;
+    brutoC += centavos(v.subtotal ?? v.total ?? 0) || 0;
+    descontoC += centavos(v.desconto || 0) || 0;
+    if (Number.isFinite(v.custoTotal)) custo += v.custoTotal;
+    if (v.custoIncompleto || !Number.isFinite(v.custoTotal)) semCusto += 1;
+    for (const pg of pagamentosDaVenda(v)) porForma[pg.forma] = (porForma[pg.forma] || 0) + (centavos(pg.valor) || 0);
+    for (const item of itensComRateio(v)) {
       itens += item.quantidade || 0;
-      const atual = produtos.get(item.produtoNome) || { nome: item.produtoNome, quantidade: 0, receita: 0, custo: 0 };
+      const atual = produtos.get(item.produtoNome) || { nome: item.produtoNome, quantidade: 0, receitaC: 0, liquidaC: 0, custo: 0 };
       atual.quantidade += item.quantidade || 0;
-      atual.receita += (item.precoUnitario || 0) * (item.quantidade || 0);
-      atual.custo += (item.custoUnitario || 0) * (item.quantidade || 0);
+      atual.receitaC += centavos(item.valorBruto) || 0;
+      atual.liquidaC += centavos(item.valorLiquido) || 0;
+      atual.custo += Number.isFinite(item.custoTotal) ? item.custoTotal : (item.custoUnitario || 0) * (item.quantidade || 0);
       produtos.set(item.produtoNome, atual);
     }
   }
 
-  const lucro = receita - custo;
-  const ranking = [...produtos.values()].sort((a, b) => b.receita - a.receita);
+  // Custo é avaliação de estoque (precisão total); o total do período é arredondado uma vez, no centavo.
+  const custoC = centavos(custo) || 0;
+  const receita = reais(receitaC), custoR = reais(custoC), lucro = reais(receitaC - custoC);
+  const ranking = [...produtos.values()]
+    .map((x) => ({ nome: x.nome, quantidade: x.quantidade, receita: reais(x.receitaC), receitaLiquida: reais(x.liquidaC), custo: x.custo }))
+    .sort((a, b) => b.receita - a.receita);
   return {
-    lista, quantidade: lista.length, itens, receita, custo, lucro,
-    ticketMedio: lista.length ? receita / lista.length : 0,
-    cmvPct: receita > 0 ? (custo / receita) * 100 : 0,
-    margemPct: receita > 0 ? (lucro / receita) * 100 : 0,
-    porForma, ranking,
+    lista, quantidade: lista.length, itens, receita, receitaBruta: reais(brutoC), descontos: reais(descontoC),
+    custo: custoR, lucro, semCusto,
+    ticketMedio: lista.length ? reais(Math.round(receitaC / lista.length)) : 0,
+    cmvPct: receitaC > 0 ? (custoC / receitaC) * 100 : 0,
+    margemPct: receitaC > 0 ? ((receitaC - custoC) / receitaC) * 100 : 0,
+    porForma: Object.fromEntries(Object.entries(porForma).map(([k, c]) => [k, reais(c)])),
+    ranking,
   };
 }
 

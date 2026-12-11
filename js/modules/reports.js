@@ -1,7 +1,8 @@
 // Relatórios: DRE simplificada, vendas, produtos, formas de pagamento e estoque.
-import { esc, fmtMoeda, fmtPct, fmtNum, fmtDia, hoje, inicioDoMes, isoDia, baixarCSV, noIntervalo } from '../utils.js';
-import { resumoVendas } from '../calculations/sales.js';
-import { resumoFinanceiro } from '../calculations/finance.js';
+import { esc, fmtMoeda, fmtPct, fmtNum, fmtDia, hoje, inicioDoMes, isoDia, baixarCSV, moedaCSV } from '../utils.js';
+import { resumoVendas, pagamentosDaVenda } from '../calculations/sales.js';
+import { resumoFinanceiro, fluxoCaixa, NATUREZAS, naturezaLancamento, situacaoLancamento, valorPago } from '../calculations/finance.js';
+import { calcularDRE } from '../calculations/dre.js';
 import { valorEstoque, abaixoDoMinimo } from '../calculations/inventory.js';
 import { kpi } from '../ui.js';
 
@@ -27,41 +28,58 @@ export function relatorios(ctx, el) {
   const { de, ate } = intervalo();
   const rv = resumoVendas(d.vendas, de, ate);
   const rf = resumoFinanceiro(d.financeiro, de, ate);
-  const outras = rf.lista.filter((l) => l.tipo === 'receita' && l.origem !== 'venda').reduce((a, l) => a + l.valor, 0);
-  const despesas = rf.totalDespesas;
-  const lucroBruto = rv.receita - rv.custo;
-  const resultado = lucroBruto + outras - despesas;
+  const dre = calcularDRE(d, de, ate);
+  const cx = fluxoCaixa(d.financeiro, de, ate);
   const meta = d.settings.metaCMV ?? 35;
-  const dentroMeta = rv.receita > 0 && rv.cmvPct <= meta;
+  const dentroMeta = dre.receitaLiquida > 0 && dre.cmvPct <= meta;
   const baixos = abaixoDoMinimo(d.insumos);
-  const producoes = d.producoes.filter((p) => !p.cancelada && noIntervalo(p.em, de, ate));
-  const custoProducao = producoes.reduce((a, p) => a + p.custoTotal, 0);
-  const lotesProduzidos = producoes.reduce((a, p) => a + (p.lotes || 0), 0);
+  const fora = dre.foraDoResultado;
+  const linha = (rotulo, valor, cls = '') => `<tr><td>${rotulo}</td><td class="${cls}">${fmtMoeda(valor)}</td></tr>`;
+  const forte = (rotulo, valor) => `<tr><td><b>${rotulo}</b></td><td><b class="${valor >= 0 ? 'pos' : 'neg'}">${fmtMoeda(valor)}</b></td></tr>`;
 
   el.innerHTML = `<h1>Relatórios</h1>
     <div class="seg">${PERIODOS.map(([k, n]) => `<button class="${k === preset ? 'on' : ''}" data-p="${k}">${n}</button>`).join('')}</div>
     ${preset === 'custom' ? `<div class="g2"><div><label for="rd">De</label><input type="date" id="rd" value="${esc(deCustom)}"></div><div><label for="ra">Até</label><input type="date" id="ra" value="${esc(ateCustom)}"></div></div><button id="r-aplicar">Aplicar datas</button>` : ''}
     <p class="mut">${de || ate ? `Período: ${de ? fmtDia(de) : 'início'} até ${ate ? fmtDia(ate) : 'hoje'}` : 'Todos os dados registrados'}</p>
     <div class="kpis">
-      ${kpi('Receita de vendas', fmtMoeda(rv.receita), `${rv.quantidade} venda${rv.quantidade === 1 ? '' : 's'}`)}
-      ${kpi('CMV', fmtMoeda(rv.custo), `${fmtPct(rv.cmvPct)} da receita · meta ${fmtPct(meta)}`, dentroMeta ? 'ok' : 'neg')}
-      ${kpi('Lucro bruto', fmtMoeda(lucroBruto), `margem ${fmtPct(rv.margemPct)}`)}
-      ${kpi('Despesas', fmtMoeda(despesas), '', 'neg')}
-      ${kpi('Resultado', fmtMoeda(resultado), 'lucro bruto + outras receitas − despesas', resultado >= 0 ? 'ok' : 'neg')}
+      ${kpi('Faturamento líquido', fmtMoeda(dre.vendasLiquidas), `${rv.quantidade} venda${rv.quantidade === 1 ? '' : 's'} · bruto ${fmtMoeda(dre.receitaBruta)}`)}
+      ${kpi('CMV', fmtMoeda(dre.cmv), `${fmtPct(dre.cmvPct)} da receita líquida · meta ${fmtPct(meta)}`, dentroMeta ? 'ok' : 'neg')}
+      ${kpi('Lucro bruto', fmtMoeda(dre.lucroBruto))}
+      ${kpi('Resultado operacional', fmtMoeda(dre.resultadoOperacional), 'antes de juros', dre.resultadoOperacional >= 0 ? 'ok' : 'neg')}
+      ${kpi('Resultado do período', fmtMoeda(dre.resultado), 'lucro ou prejuízo', dre.resultado >= 0 ? 'ok' : 'neg')}
+      ${kpi('Saldo de caixa', fmtMoeda(cx.saldo), 'entradas − saídas efetivas')}
       ${kpi('Ticket médio', fmtMoeda(rv.ticketMedio))}
       ${kpi('Itens vendidos', fmtNum(rv.itens))}
-      ${kpi('Custo de produção', fmtMoeda(custoProducao), `${lotesProduzidos} lote${lotesProduzidos === 1 ? '' : 's'}`)}
     </div>
-    <section class="card"><h2>DRE simplificada</h2>
+    ${dre.avisos.length ? `<section class="card aviso"><h2>Pontos para conferir</h2>${dre.avisos.map((a) => `<p>• ${esc(a.texto)}</p>`).join('')}</section>` : ''}
+    <section class="card"><h2>DRE gerencial</h2>
       <table>
-        <tr><td>Receita de vendas</td><td>${fmtMoeda(rv.receita)}</td></tr>
-        <tr><td>(−) CMV — custo dos insumos vendidos</td><td>${fmtMoeda(rv.custo)}</td></tr>
-        <tr><td><b>= Lucro bruto</b></td><td><b>${fmtMoeda(lucroBruto)}</b></td></tr>
-        <tr><td>(+) Outras receitas</td><td>${fmtMoeda(outras)}</td></tr>
-        <tr><td>(−) Despesas operacionais</td><td>${fmtMoeda(despesas)}</td></tr>
-        <tr><td><b>= Resultado do período</b></td><td><b class="${resultado >= 0 ? 'pos' : 'neg'}">${fmtMoeda(resultado)}</b></td></tr>
+        ${linha('Receita bruta de vendas', dre.receitaBruta)}
+        ${linha('(−) Descontos concedidos', -dre.descontos)}
+        ${linha('= Vendas líquidas', dre.vendasLiquidas)}
+        ${dre.outrasReceitas ? linha('(+) Outras receitas operacionais', dre.outrasReceitas) : ''}
+        ${forte('= Receita líquida', dre.receitaLiquida)}
+        ${linha('(−) CMV — custo dos produtos vendidos', -dre.cmv)}
+        ${forte('= Lucro bruto', dre.lucroBruto)}
+        ${dre.despesasPorGrupo.map((g) => linha(`(−) ${g.rotulo}`, -g.valor)).join('')}
+        ${forte('= Resultado operacional', dre.resultadoOperacional)}
+        ${linha('(−) Juros e encargos financeiros', -dre.despesasFinanceiras)}
+        ${forte('= Resultado do período', dre.resultado)}
       </table>
-      <p class="mut">O CMV usa o custo dos insumos no momento da venda. Compras de insumos não entram como despesa aqui: elas viram estoque.</p>
+      <p class="mut">Competência: vendas pela data da venda, despesas pela data do lançamento (pagas ou não). O CMV é o custo congelado em cada venda e não muda se o preço dos insumos mudar depois. Vendas canceladas não entram (${dre.informativo.vendasCanceladas} no período, ${fmtMoeda(dre.informativo.valorCancelado)}).</p>
+    </section>
+    <section class="card"><h2>Fora do resultado</h2>
+      <p class="mut">Movimentam dinheiro ou estoque, mas não são receita nem despesa.</p>
+      <table>
+        ${linha('Aportes de capital', fora.aportes)}
+        ${linha('Empréstimos recebidos', fora.emprestimosRecebidos)}
+        ${linha('Pagamento de principal de empréstimos', fora.amortizacoes)}
+        ${linha('Transferências entre contas próprias', fora.transferencias)}
+        ${linha('Compras de insumos (viraram estoque)', fora.comprasEstoque)}
+        ${linha(`Custo de produção de preparos (${dre.informativo.lotesProduzidos} ${dre.informativo.lotesProduzidos === 1 ? 'lote' : 'lotes'})`, dre.informativo.custoProducao)}
+        ${linha('Perdas de estoque (custo)', dre.informativo.perdasEstoque)}
+      </table>
+      <p class="mut">Perdas ficam fora do CMV e não são lançadas como despesa automaticamente; aparecem aqui para acompanhamento.</p>
     </section>
     <section class="card"><h2>Produtos mais vendidos</h2>
       ${rv.ranking.length ? `<table><tr><td>Produto</td><td>Qtd</td><td>Receita</td></tr>${rv.ranking.map((p) => `<tr><td>${esc(p.nome)}</td><td>${fmtNum(p.quantidade)}</td><td>${fmtMoeda(p.receita)}</td></tr>`).join('')}</table>` : '<p class="mut">Nenhuma venda no período.</p>'}
@@ -88,12 +106,13 @@ export function relatorios(ctx, el) {
   });
   el.querySelector('#csv-vendas').addEventListener('click', () => {
     const linhas = [['Venda', 'Data', 'Pagamento', 'Itens', 'Total', 'CMV', 'Lucro', 'Situação']];
-    for (const v of rv.lista) linhas.push([v.numero, fmtDia(v.em), v.formaPagamento, (v.itens || []).map((i) => `${i.produtoNome} x${i.quantidade}`).join(' | '), v.total.toFixed(2).replace('.', ','), v.custoTotal.toFixed(2).replace('.', ','), (v.total - v.custoTotal).toFixed(2).replace('.', ','), v.cancelada ? 'cancelada' : 'ok']);
+    linhas[0] = ['Venda', 'Data', 'Pagamentos', 'Itens', 'Subtotal', 'Desconto', 'Total', 'CMV', 'Lucro bruto', 'Situação'];
+    for (const v of rv.lista) linhas.push([v.numero, fmtDia(v.em), pagamentosDaVenda(v).map((p) => `${p.forma} ${moedaCSV(p.valor)}`).join(' + '), (v.itens || []).map((i) => `${i.produtoNome} x${i.quantidade}`).join(' | '), moedaCSV(v.subtotal ?? v.total), moedaCSV(v.desconto || 0), moedaCSV(v.total), moedaCSV(v.custoTotal), moedaCSV(v.total - (v.custoTotal || 0)), v.cancelada ? 'cancelada' : 'ok']);
     baixarCSV(`wburger-vendas-${de || 'inicio'}-a-${ate || 'hoje'}.csv`, linhas);
   });
   el.querySelector('#csv-fin').addEventListener('click', () => {
-    const linhas = [['Data', 'Tipo', 'Categoria', 'Descrição', 'Valor', 'Pago', 'Origem']];
-    for (const l of rf.lista) linhas.push([fmtDia(l.em), l.tipo, l.categoria, l.descricao, l.valor.toFixed(2).replace('.', ','), l.pago ? 'sim' : 'não', l.origem]);
+    const linhas = [['Data', 'Tipo', 'Categoria', 'Natureza', 'Descrição', 'Valor', 'Pago', 'Situação', 'Origem']];
+    for (const l of rf.lista) linhas.push([fmtDia(l.em), l.tipo, l.categoria, NATUREZAS[naturezaLancamento(l)].rotulo, l.descricao, moedaCSV(l.valor), moedaCSV(valorPago(l)), situacaoLancamento(l), l.origem]);
     baixarCSV(`wburger-financeiro-${de || 'inicio'}-a-${ate || 'hoje'}.csv`, linhas);
   });
   el.querySelector('#imprimir').addEventListener('click', () => window.print());

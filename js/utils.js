@@ -1,4 +1,5 @@
 // Funções de apoio. Nada aqui depende da tela, exceto toast() e baixarArquivo().
+import { formatarMoeda, arredMoeda } from './calculations/money.js';
 export const uid = () =>
   globalThis.crypto?.randomUUID?.() ??
   'id-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
@@ -53,7 +54,9 @@ export function parseNum(v) {
   return /^-?\d*\.?\d+$/.test(s) ? Number(s) : NaN;
 }
 // Arredondamento só na apresentação.
-export const fmtMoeda = (v) => (+v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+export const fmtMoeda = (v) => formatarMoeda(v);
+// Valor para planilha (CSV brasileiro): sempre 2 casas, vírgula decimal, arredondado no centavo.
+export const moedaCSV = (v) => arredMoeda(+v || 0).toFixed(2).replace('.', ',');
 export const fmtNum = (v) => (+v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
 export function fmtQtd(base, tipo) {
   const n = +base || 0;

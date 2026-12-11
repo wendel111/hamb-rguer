@@ -1,9 +1,12 @@
 import { esc, diasDesde, fmtData, fmtMoeda, fmtNum, fmtQtd, fmtPct, hoje, inicioDoMes, isoDia } from '../utils.js';
 import { valorEstoque, abaixoDoMinimo } from '../calculations/inventory.js';
 import { resumoVendas } from '../calculations/sales.js';
-import { resumoFinanceiro } from '../calculations/finance.js';
+import { fluxoCaixa, emAberto, saldoPendente } from '../calculations/finance.js';
+import { calcularDRE } from '../calculations/dre.js';
+import { somaMoeda } from '../calculations/money.js';
 import { fazerBackup } from './settings.js';
 import { definirAbaEstoque } from './inventory.js';
+import { definirAbaFinanceiro } from './finance.js';
 import { kpi } from '../ui.js';
 
 const PERIODOS = [['mes', 'Este mês'], ['30', 'Últimos 30 dias'], ['7', 'Últimos 7 dias'], ['hoje', 'Hoje']];
@@ -28,11 +31,11 @@ export function inicio(ctx, el) {
   const { de, ate } = intervalo();
   const vendasHoje = resumoVendas(d.vendas, hoje(), hoje());
   const vendas = resumoVendas(d.vendas, de, ate);
-  const financeiro = resumoFinanceiro(d.financeiro, de, ate);
+  const caixa = fluxoCaixa(d.financeiro, de, ate);
+  const dre = calcularDRE(d, de, ate);
   const recentes = d.vendas.filter((v) => !v.cancelada).slice(-4).reverse();
   const compras = d.movimentos.filter((m) => m.tipo === 'compra' && !m.estornadoPor).slice(-4).reverse();
-  const aPagar = d.financeiro.filter((l) => !l.cancelado && l.tipo === 'despesa' && !l.pago);
-  const totalAPagar = aPagar.reduce((a, l) => a + l.valor, 0);
+  const totalAPagar = somaMoeda(emAberto(d.financeiro, 'despesa'), saldoPendente);
   const top = vendas.ranking.slice(0, 3);
   const meta = d.settings.metaCMV ?? 35;
   const nomeInsumo = (id) => d.insumos.find((i) => i.id === id)?.nome || 'Insumo removido';
@@ -57,20 +60,21 @@ export function inicio(ctx, el) {
     <div class="linha-titulo"><b>Indicadores</b><select id="d-per" aria-label="Período dos indicadores">${PERIODOS.map(([k, n]) => `<option value="${k}" ${k === periodo ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="kpis">
       ${kpi('Vendas hoje', fmtMoeda(vendasHoje.receita), `${vendasHoje.quantidade} venda${vendasHoje.quantidade === 1 ? '' : 's'}`)}
-      ${kpi('Faturamento do período', fmtMoeda(vendas.receita), `${vendas.quantidade} venda${vendas.quantidade === 1 ? '' : 's'}`)}
+      ${kpi('Faturamento líquido do período', fmtMoeda(vendas.receita), `${vendas.quantidade} venda${vendas.quantidade === 1 ? '' : 's'}`)}
       ${kpi('CMV do período', fmtPct(vendas.cmvPct), `${fmtMoeda(vendas.custo)} · meta ${fmtPct(meta)}`, vendas.receita > 0 && vendas.cmvPct <= meta ? 'ok' : vendas.receita > 0 ? 'neg' : '')}
-      ${kpi('Margem de contribuição', fmtPct(vendas.margemPct), `${fmtMoeda(vendas.lucro)} no período`, vendas.receita > 0 && vendas.margemPct >= 0 ? 'ok' : vendas.receita > 0 ? 'neg' : '')}
+      ${kpi('Lucro bruto (vendas − CMV)', fmtMoeda(vendas.lucro), `margem ${fmtPct(vendas.margemPct)}`, vendas.receita > 0 && vendas.margemPct >= 0 ? 'ok' : vendas.receita > 0 ? 'neg' : '')}
     </div>
 
     <section class="card"><div class="linha-titulo"><b>Financeiro do período</b><button class="sec mini" data-ir="financeiro">Abrir</button></div>
-      <div class="item"><span>Receitas</span><b class="pos">${fmtMoeda(financeiro.totalReceitas)}</b></div>
-      <div class="item"><span>Despesas</span><b class="neg">${fmtMoeda(financeiro.totalDespesas)}</b></div>
-      <div class="item"><span>Saldo (não é lucro)</span><b class="${financeiro.saldo >= 0 ? 'pos' : 'neg'}">${fmtMoeda(financeiro.saldo)}</b></div>
+      <div class="item"><span>Entradas de caixa</span><b class="pos">${fmtMoeda(caixa.entradas)}</b></div>
+      <div class="item"><span>Saídas de caixa</span><b class="neg">${fmtMoeda(caixa.saidas)}</b></div>
+      <div class="item"><span>Saldo de caixa (não é lucro)</span><b class="${caixa.saldo >= 0 ? 'pos' : 'neg'}">${fmtMoeda(caixa.saldo)}</b></div>
+      <div class="item"><span>Resultado do período (DRE)</span><b class="${dre.resultado >= 0 ? 'pos' : 'neg'}">${fmtMoeda(dre.resultado)}</b></div>
     </section>
 
     ${baixos.length || totalAPagar > 0 ? `<section class="card aviso"><h2>Alertas</h2>
       ${baixos.length ? `<div class="item"><span>${baixos.length} insumo${baixos.length === 1 ? '' : 's'} abaixo do mínimo</span><button class="sec mini" data-ir="estoque">Ver estoque</button></div>` : ''}
-      ${totalAPagar > 0 ? `<div class="item"><span>${fmtMoeda(totalAPagar)} em contas a pagar</span><button class="sec mini" data-ir="financeiro">Ver financeiro</button></div>` : ''}
+      ${totalAPagar > 0 ? `<div class="item"><span>${fmtMoeda(totalAPagar)} em contas a pagar</span><button class="sec mini" data-ir="financeiro" data-fin="contas">Ver contas</button></div>` : ''}
     </section>` : ''}
 
     <section class="card"><h2>Ações rápidas</h2><div class="acoes">
@@ -113,6 +117,7 @@ export function inicio(ctx, el) {
   el.querySelector('#bk').addEventListener('click', () => { fazerBackup(ctx); ctx.rerender(); });
   el.querySelectorAll('[data-ir]').forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.aba) definirAbaEstoque(b.dataset.aba);
+    if (b.dataset.fin) definirAbaFinanceiro(b.dataset.fin);
     location.hash = '#/' + b.dataset.ir;
   }));
 }
