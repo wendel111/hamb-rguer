@@ -1,9 +1,23 @@
-import { esc, diasDesde, fmtData, fmtMoeda, fmtQtd, fmtPct, hoje, inicioDoMes } from '../utils.js';
+import { esc, diasDesde, fmtData, fmtMoeda, fmtNum, fmtQtd, fmtPct, hoje, inicioDoMes, isoDia } from '../utils.js';
 import { valorEstoque, abaixoDoMinimo } from '../calculations/inventory.js';
 import { resumoVendas } from '../calculations/sales.js';
 import { resumoFinanceiro } from '../calculations/finance.js';
 import { fazerBackup } from './settings.js';
+import { definirAbaEstoque } from './inventory.js';
 import { kpi } from '../ui.js';
+
+const PERIODOS = [['mes', 'Este mês'], ['30', 'Últimos 30 dias'], ['7', 'Últimos 7 dias'], ['hoje', 'Hoje']];
+let periodo = 'mes';
+
+function intervalo() {
+  const h = hoje();
+  if (periodo === 'hoje') return { de: h, ate: h };
+  if (periodo === '7' || periodo === '30') {
+    const d = new Date(); d.setDate(d.getDate() - (Number(periodo) - 1));
+    return { de: isoDia(d), ate: h };
+  }
+  return { de: inicioDoMes(), ate: h };
+}
 
 export function inicio(ctx, el) {
   const d = ctx.store.obter();
@@ -11,12 +25,18 @@ export function inicio(ctx, el) {
   const precisa = dias === null || dias > 7;
   const ativos = d.insumos.filter((i) => i.ativo);
   const baixos = abaixoDoMinimo(d.insumos);
+  const { de, ate } = intervalo();
   const vendasHoje = resumoVendas(d.vendas, hoje(), hoje());
-  const vendasMes = resumoVendas(d.vendas, inicioDoMes(), hoje());
-  const financeiroMes = resumoFinanceiro(d.financeiro, inicioDoMes(), hoje());
+  const vendas = resumoVendas(d.vendas, de, ate);
+  const financeiro = resumoFinanceiro(d.financeiro, de, ate);
   const recentes = d.vendas.filter((v) => !v.cancelada).slice(-4).reverse();
-  const top = vendasMes.ranking[0];
+  const compras = d.movimentos.filter((m) => m.tipo === 'compra' && !m.estornadoPor).slice(-4).reverse();
+  const aPagar = d.financeiro.filter((l) => !l.cancelado && l.tipo === 'despesa' && !l.pago);
+  const totalAPagar = aPagar.reduce((a, l) => a + l.valor, 0);
+  const top = vendas.ranking.slice(0, 3);
   const meta = d.settings.metaCMV ?? 35;
+  const nomeInsumo = (id) => d.insumos.find((i) => i.id === id)?.nome || 'Insumo removido';
+  const nomeFornecedor = (id) => d.fornecedores.find((f) => f.id === id)?.nome || '';
 
   el.innerHTML = `
     <h1>${esc(d.settings.nome)}</h1>
@@ -31,12 +51,24 @@ export function inicio(ctx, el) {
       <button id="bk">Baixar backup agora</button>
     </section>
 
+    <div class="linha-titulo"><b>Indicadores</b><select id="d-per" aria-label="Período dos indicadores">${PERIODOS.map(([k, n]) => `<option value="${k}" ${k === periodo ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="kpis">
       ${kpi('Vendas hoje', fmtMoeda(vendasHoje.receita), `${vendasHoje.quantidade} venda${vendasHoje.quantidade === 1 ? '' : 's'}`)}
-      ${kpi('Receita no mês', fmtMoeda(vendasMes.receita), `${vendasMes.quantidade} venda${vendasMes.quantidade === 1 ? '' : 's'}`)}
-      ${kpi('CMV no mês', fmtPct(vendasMes.cmvPct), `meta ${fmtPct(meta)} · ${fmtMoeda(vendasMes.custo)}`, vendasMes.receita > 0 && vendasMes.cmvPct <= meta ? 'ok' : vendasMes.receita > 0 ? 'neg' : '')}
-      ${kpi('Saldo financeiro', fmtMoeda(financeiroMes.saldo), 'receitas − despesas do mês', financeiroMes.saldo >= 0 ? 'ok' : 'neg')}
+      ${kpi('Faturamento do período', fmtMoeda(vendas.receita), `${vendas.quantidade} venda${vendas.quantidade === 1 ? '' : 's'}`)}
+      ${kpi('CMV do período', fmtPct(vendas.cmvPct), `${fmtMoeda(vendas.custo)} · meta ${fmtPct(meta)}`, vendas.receita > 0 && vendas.cmvPct <= meta ? 'ok' : vendas.receita > 0 ? 'neg' : '')}
+      ${kpi('Margem de contribuição', fmtPct(vendas.margemPct), `${fmtMoeda(vendas.lucro)} no período`, vendas.receita > 0 && vendas.margemPct >= 0 ? 'ok' : vendas.receita > 0 ? 'neg' : '')}
     </div>
+
+    <section class="card"><div class="linha-titulo"><b>Financeiro do período</b><button class="sec mini" data-ir="financeiro">Abrir</button></div>
+      <div class="item"><span>Receitas</span><b class="pos">${fmtMoeda(financeiro.totalReceitas)}</b></div>
+      <div class="item"><span>Despesas</span><b class="neg">${fmtMoeda(financeiro.totalDespesas)}</b></div>
+      <div class="item"><span>Saldo (não é lucro)</span><b class="${financeiro.saldo >= 0 ? 'pos' : 'neg'}">${fmtMoeda(financeiro.saldo)}</b></div>
+    </section>
+
+    ${baixos.length || totalAPagar > 0 ? `<section class="card aviso"><h2>Alertas</h2>
+      ${baixos.length ? `<div class="item"><span>${baixos.length} insumo${baixos.length === 1 ? '' : 's'} abaixo do mínimo</span><button class="sec mini" data-ir="estoque">Ver estoque</button></div>` : ''}
+      ${totalAPagar > 0 ? `<div class="item"><span>${fmtMoeda(totalAPagar)} em contas a pagar</span><button class="sec mini" data-ir="financeiro">Ver financeiro</button></div>` : ''}
+    </section>` : ''}
 
     <section class="card"><h2>Ações rápidas</h2><div class="acoes">
       <button data-ir="vender">Vender</button>
@@ -49,21 +81,35 @@ export function inicio(ctx, el) {
       <div class="item"><span>Valor em estoque (custo médio)</span><b>${fmtMoeda(valorEstoque(d.insumos))}</b></div>
       <div class="item"><span>Insumos ativos</span><b>${ativos.length}</b></div>
       <div class="item"><span>Abaixo do mínimo</span><b class="${baixos.length ? 'neg' : 'pos'}">${baixos.length}</b></div>
-      ${baixos.slice(0, 5).map((i) => `<div class="mut">• ${esc(i.nome)}: ${fmtQtd(i.estoqueAtual, i.tipo)} (mínimo ${fmtQtd(i.estoqueMinimo, i.tipo)})</div>`).join('')}</section>`
+      ${baixos.slice(0, 5).map((i) => `<div class="mut">• ${esc(i.nome)}: ${fmtQtd(i.estoqueAtual, i.tipo)} (mínimo ${fmtQtd(i.estoqueMinimo, i.tipo)})</div>`).join('')}
+      <div class="linha-titulo"><b>Compras recentes</b><button class="sec mini" data-ir="estoque" data-aba="compras">Ver compras</button></div>
+      ${compras.length ? compras.map((m) => {
+        const ins = d.insumos.find((i) => i.id === m.insumoId);
+        const forn = nomeFornecedor(m.fornecedorId);
+        return `<div class="item"><div><b>${esc(nomeInsumo(m.insumoId))}</b>
+          <div class="mut">${fmtData(m.em)} · ${fmtQtd(m.quantidade, ins?.tipo)}${forn ? ' · ' + esc(forn) : ''}</div></div>
+          <b>${fmtMoeda(m.custoTotal)}</b></div>`;
+      }).join('') : '<p class="mut">Nenhuma compra registrada ainda.</p>'}
+    </section>`
     : `<section class="card vazio"><h2>Estoque</h2><p class="mut">Nenhum insumo cadastrado. Comece pela aba Estoque, em "Novo insumo".</p><button class="sec" data-ir="estoque">Ir para o Estoque</button></section>`}
 
     <section class="card"><h2>Vendas recentes</h2>
       ${recentes.length ? recentes.map((v) => `<div class="item"><span>Venda #${v.numero}<div class="mut">${fmtData(v.em)} · ${esc(v.formaPagamento || '')}</div></span><b>${fmtMoeda(v.total)}</b></div>`).join('') : '<p class="mut">Nenhuma venda registrada ainda.</p>'}
-      ${top ? `<p class="mut">Produto mais vendido no mês: <b>${esc(top.nome)}</b> (${top.quantidade} un).</p>` : ''}
+      ${top.length ? `<div class="linha-titulo"><b>Mais vendidos no período</b></div>
+        ${top.map((p) => `<div class="item"><span>${esc(p.nome)}</span><span>${fmtNum(p.quantidade)} un · ${fmtMoeda(p.receita)}</span></div>`).join('')}` : ''}
       <button class="sec" data-ir="vender">Abrir Vender</button>
     </section>
 
     <section class="card"><h2>Cardápio</h2>
       <div class="item"><span>Fichas técnicas ativas</span><b>${d.fichas.filter((f) => f.ativo).length}</b></div>
       <div class="item"><span>Produtos ativos</span><b>${d.produtos.filter((p) => p.ativo).length}</b></div>
-      <div class="item"><span>Preparos produzidos (total)</span><b>${d.producoes.length}</b></div>
+      <div class="item"><span>Lotes produzidos (total)</span><b>${d.producoes.reduce((a, p) => a + (p.lotes || 0), 0)}</b></div>
     </section>`;
 
+  el.querySelector('#d-per').addEventListener('change', (e) => { periodo = e.target.value; inicio(ctx, el); });
   el.querySelector('#bk').addEventListener('click', () => { fazerBackup(ctx); ctx.rerender(); });
-  el.querySelectorAll('[data-ir]').forEach((b) => b.addEventListener('click', () => { location.hash = '#/' + b.dataset.ir; }));
+  el.querySelectorAll('[data-ir]').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.aba) definirAbaEstoque(b.dataset.aba);
+    location.hash = '#/' + b.dataset.ir;
+  }));
 }

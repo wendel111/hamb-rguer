@@ -11,7 +11,7 @@ O sistema **não vem com dados de exemplo**. Tudo o que aparece nas telas foi ca
 
 | Área | Para quê serve |
 | --- | --- |
-| **Início** | Resumo do dia e do mês: vendas, receita, CMV, saldo financeiro, estoque baixo, backup e atalhos. |
+| **Início** | Resumo do dia e do período escolhido: vendas, faturamento, CMV, margem de contribuição, saldo financeiro, alertas, estoque, compras recentes e mais vendidos. |
 | **Estoque** | Insumos, compras com custo médio, perdas, inventário físico e histórico de movimentações com estorno. |
 | **Cardápio** | Fichas técnicas, produtos vendáveis e produção de preparos em lote. |
 | **Vender** | Carrinho, forma de pagamento, desconto, baixa automática de estoque e histórico de vendas com cancelamento. |
@@ -85,7 +85,7 @@ Depois abra o endereço no celular e use **“Adicionar à tela inicial”**. A 
 - Os dados ficam **somente neste aparelho e neste endereço**. Limpar os dados do navegador apaga o app.
 - **Baixe um backup toda semana** em Configurações e guarde o arquivo fora do celular (e-mail, nuvem ou pendrive).
 - O backup é um arquivo JSON com todos os cadastros, movimentações, vendas e lançamentos.
-- Ao restaurar, o sistema mostra uma prévia, pede confirmação e guarda automaticamente uma cópia dos dados atuais antes de substituir.
+- Ao restaurar, o sistema valida o arquivo, mostra uma prévia com as quantidades, exige um segundo toque de confirmação e guarda automaticamente uma cópia dos dados atuais antes de substituir. Também é possível baixar um backup dos dados atuais antes da restauração.
 - Se o arquivo de dados ficar corrompido, o app entra em **modo de recuperação**: permite baixar o arquivo com problema, restaurar um backup ou começar do zero, sem apagar o original.
 - Duas abas abertas ao mesmo tempo são compatíveis: cada alteração relê o armazenamento antes de gravar.
 - O `localStorage` costuma ter limite de cerca de 5 MB. O app mostra o uso em Configurações.

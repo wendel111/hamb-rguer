@@ -9,6 +9,8 @@ let sub = 'insumos', estornando = null, filtroHist = '', contagens = {}, conferi
 const nomeUn = (u) => (u === 'emb' ? 'embalagem' : u);
 const optsInsumos = (l) => l.map((i) => `<option value="${i.id}">${esc(i.nome)}</option>`).join('');
 
+export function definirAbaEstoque(aba) { sub = aba; }
+
 export function estoque(ctx, el) {
   el.innerHTML = `<h1>Estoque</h1><div class="seg">${SUBS.map(([k, n]) => `<button class="${k === sub ? 'on' : ''}" data-s="${k}">${n}</button>`).join('')}</div><div id="v"></div>`;
   el.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => { sub = b.dataset.s; estornando = null; conferir = false; estoque(ctx, el); }));

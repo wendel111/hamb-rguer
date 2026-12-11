@@ -5,7 +5,15 @@ export const uid = () =>
 
 export const agora = () => new Date().toISOString();
 
-export const fmtData = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR') : '—');
+export const fmtData = (iso) => {
+  if (!iso) return '—';
+  const s = String(iso);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const [a, m, d] = s.split('-');
+    return `${d}/${m}/${a}`;
+  }
+  return new Date(s).toLocaleString('pt-BR');
+};
 
 export const fmtBytes = (n) =>
   n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(2)} MB`;

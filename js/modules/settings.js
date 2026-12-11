@@ -24,8 +24,17 @@ function secaoRestaurar(ctx, box, depois) {
     prev.innerHTML = `<div class="card"><b>${esc(a.nome)}</b><p class="mut">Exportado em ${fmtData(a.exportadoEm)}</p>
       <ul>${Object.entries(a.resumo).map(([k, n]) => `<li>${NOMES[k]}: ${n}</li>`).join('')}</ul>
       <p>Restaurar substitui os dados deste aparelho. Uma cópia dos dados atuais é guardada automaticamente antes.</p>
+      <button id="baixar-atuais" class="sec">Baixar backup dos dados atuais primeiro</button>
       <button id="ok" class="perigo">Substituir meus dados por este backup</button></div>`;
-    prev.querySelector('#ok').addEventListener('click', () => {
+    prev.querySelector('#baixar-atuais').addEventListener('click', () => fazerBackup(ctx));
+    const ok = prev.querySelector('#ok');
+    let confirmado = false;
+    ok.addEventListener('click', () => {
+      if (!confirmado) {
+        confirmado = true;
+        ok.textContent = 'Toque de novo para confirmar a substituição';
+        return;
+      }
       const r = ctx.store.restaurar(a);
       if (!r.ok) { toast(r.erro, 'erro'); return; }
       ctx.aplicarTema(ctx.store.obter().settings.tema);

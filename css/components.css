@@ -24,6 +24,7 @@
 
 .linha-titulo{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:16px 0 4px}
 .linha-titulo button{margin:0}
+.linha-titulo select{width:auto;margin:0;padding:8px 10px;font-size:14px}
 
 .item-linha{display:grid;gap:8px;padding:10px 0;border-bottom:1px dashed var(--line)}
 .item-linha:last-child{border-bottom:0}
