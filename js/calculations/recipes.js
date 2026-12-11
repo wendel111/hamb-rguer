@@ -2,7 +2,7 @@
 // Funções puras: recebem o objeto `dados` e o alteram. Use sempre dentro de store.atualizar.
 import { uid, agora } from '../utils.js';
 import { paraBase, BASE_POR_TIPO, UNIDADES } from './units.js';
-import { criarInsumo, registrarMovimento } from './inventory.js';
+import { criarInsumo, registrarMovimento, estornar } from './inventory.js';
 
 const erro = (msg, codigo) => { const e = new Error(msg); if (codigo) e.code = codigo; return e; };
 
@@ -239,7 +239,41 @@ export function produzir(dados, { fichaId, lotes, observacao = '', permitirNegat
     lotes, quantidade, unidadeRendimento: ficha.unidadeRendimento,
     custoTotal: custo.total * lotes, custoUnitarioBase: quantidade > 0 ? (custo.total * lotes) / quantidade : 0,
     observacao: String(observacao || '').trim(), em: agora(), movimentosIds,
+    cancelada: false, canceladaEm: null, motivoCancelamento: '',
   };
   dados.producoes.push(producao);
+  return producao;
+}
+
+// Cancela uma produção inteira: estorna a entrada do preparo e devolve os insumos consumidos.
+// Use dentro de store.atualizar: se qualquer estorno falhar, nada é gravado (sem cancelamento parcial).
+// Se o preparo já foi usado e a devolução deixaria o estoque dele negativo, exige autorização e justificativa.
+export function cancelarProducao(dados, producaoId, motivo, { permitirNegativo = false, justificativaNegativo = '' } = {}) {
+  const producao = dados.producoes.find((p) => p.id === producaoId);
+  if (!producao) throw erro('Produção não encontrada.');
+  if (producao.cancelada) throw erro('Esta produção já está cancelada.', 'JA_CANCELADA');
+  const m = String(motivo || '').trim();
+  if (!m) throw erro('Informe o motivo do cancelamento da produção.');
+
+  // Todos os movimentos da produção: os listados nela e qualquer outro com o mesmo producaoId.
+  const ids = new Set(producao.movimentosIds || []);
+  for (const mov of dados.movimentos) if (mov.producaoId === producaoId && mov.tipo !== 'estorno') ids.add(mov.id);
+  const movs = [...ids].map((id) => dados.movimentos.find((x) => x.id === id)).filter(Boolean);
+  if (!movs.length) throw erro('Nenhum movimento desta produção foi encontrado. Nada foi alterado.');
+
+  const descricao = `Cancelamento da produção de ${producao.fichaNome}: ${m}`;
+  const estornosIds = [];
+  // Primeiro a saída do preparo (é a que pode faltar), depois a devolução dos insumos.
+  const ordem = [...movs.filter((x) => x.tipo === 'producao'), ...movs.filter((x) => x.tipo !== 'producao')];
+  for (const mov of ordem) {
+    if (mov.estornadoPor) continue; // estornado antes da correção B2: já foi desfeito
+    const e = estornar(dados, mov.id, descricao, { viaCancelamento: true, permitirNegativo, justificativaNegativo });
+    estornosIds.push(e.id);
+  }
+
+  producao.cancelada = true;
+  producao.canceladaEm = agora();
+  producao.motivoCancelamento = m;
+  producao.estornosIds = estornosIds;
   return producao;
 }

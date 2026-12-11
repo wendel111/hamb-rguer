@@ -1,10 +1,11 @@
 // Produção de preparos: consome os insumos da ficha e dá entrada no insumo produzido.
 import { esc, toast, parseNum, fmtMoeda, fmtQtd, fmtData } from '../utils.js';
 import { paraBase, BASE_POR_TIPO } from '../calculations/units.js';
-import { custoFicha, rendimentoBase, produzir } from '../calculations/recipes.js';
+import { custoFicha, rendimentoBase, produzir, cancelarProducao } from '../calculations/recipes.js';
 import { vazio, opcoes } from '../ui.js';
 
 let fichaSel = '';
+let cancelando = null;
 let selecionadaPorFicha = null;
 
 export function definirFichaProducao(id) {
@@ -38,10 +39,16 @@ export function viewProducao(ctx, box, refresh, irPara) {
     <div id="pr-just" style="display:none"><label for="pr-j">Justificativa</label><input id="pr-j"></div>
     <button id="pr-ok">Registrar produção</button></section>
     <h2>Produções recentes</h2>
-    <section class="card">${historico.length ? historico.map((p) => `<div class="item"><div><b>${esc(p.fichaNome)}</b>
+    <section class="card">${historico.length ? historico.map((p) => `<div class="item"><div><b>${esc(p.fichaNome)}</b> ${p.cancelada ? '<span class="badge">cancelada</span>' : ''}
       <div class="mut">${fmtData(p.em)} · ${esc(p.lotes)} lote${p.lotes === 1 ? '' : 's'} · rendeu ${fmtQtd(p.quantidade, d.insumos.find((i) => i.id === p.insumoProduzidoId)?.tipo)}</div>
-      ${p.observacao ? `<div class="mut">${esc(p.observacao)}</div>` : ''}</div>
-      <div class="dir"><b>${fmtMoeda(p.custoTotal)}</b><div class="mut">${p.custoUnitarioBase ? `${fmtMoeda(p.custoUnitarioBase)}/${BASE_POR_TIPO[d.insumos.find((i) => i.id === p.insumoProduzidoId)?.tipo] || 'un'}` : ''}</div></div></div>`).join('') : '<p class="mut">Nenhuma produção registrada ainda.</p>'}</section>`;
+      ${p.observacao ? `<div class="mut">${esc(p.observacao)}</div>` : ''}
+      ${p.cancelada ? `<div class="mut neg">Cancelada em ${fmtData(p.canceladaEm)}: ${esc(p.motivoCancelamento)}</div>` : ''}
+      ${cancelando === p.id ? `<label for="pc-m">Motivo do cancelamento</label><input id="pc-m">
+        <label class="chk"><input type="checkbox" id="pc-neg"> Autorizar estoque negativo do preparo (se ele já foi usado)</label>
+        <div id="pc-just" style="display:none"><label for="pc-j">Justificativa</label><input id="pc-j"></div>
+        <button class="mini perigo" id="pc-ok">Confirmar cancelamento</button><button class="sec mini" id="pc-x">Voltar</button>` : ''}</div>
+      <div class="dir"><b>${fmtMoeda(p.custoTotal)}</b><div class="mut">${p.custoUnitarioBase ? `${fmtMoeda(p.custoUnitarioBase)}/${BASE_POR_TIPO[d.insumos.find((i) => i.id === p.insumoProduzidoId)?.tipo] || 'un'}` : ''}</div>
+      ${!p.cancelada && cancelando !== p.id ? `<button class="sec mini" data-pc="${p.id}">Cancelar produção</button>` : ''}</div></div>`).join('') : '<p class="mut">Nenhuma produção registrada ainda.</p>'}</section>`;
 
   const q = (s) => box.querySelector(s);
   function atualizarPreview() {
@@ -67,6 +74,21 @@ export function viewProducao(ctx, box, refresh, irPara) {
   q('#pr-lotes').addEventListener('input', atualizarPreview);
   q('#pr-neg').addEventListener('change', (e) => { q('#pr-just').style.display = e.target.checked ? '' : 'none'; });
   atualizarPreview();
+
+  box.querySelectorAll('[data-pc]').forEach((b) => b.addEventListener('click', () => { cancelando = b.dataset.pc; refresh(); }));
+  q('#pc-x')?.addEventListener('click', () => { cancelando = null; refresh(); });
+  q('#pc-neg')?.addEventListener('change', (e) => { q('#pc-just').style.display = e.target.checked ? '' : 'none'; });
+  q('#pc-ok')?.addEventListener('click', () => {
+    const motivo = q('#pc-m').value;
+    if (!motivo.trim()) return toast('Informe o motivo do cancelamento.', 'erro');
+    const r = ctx.store.atualizar((x) => cancelarProducao(x, cancelando, motivo, {
+      permitirNegativo: q('#pc-neg').checked, justificativaNegativo: q('#pc-j').value,
+    }), 'Produção cancelada');
+    if (!r.ok) return toast(r.erro + (r.codigo === 'ESTOQUE_INSUFICIENTE' ? ' O preparo já foi usado: autorize o estoque negativo com justificativa ou faça um inventário.' : ''), 'erro');
+    cancelando = null;
+    toast('Produção cancelada. Os insumos foram devolvidos e a entrada do preparo foi estornada.');
+    refresh();
+  });
 
   q('#pr-ok').addEventListener('click', () => {
     const lotes = parseNum(q('#pr-lotes').value);

@@ -34,7 +34,7 @@ export function relatorios(ctx, el) {
   const meta = d.settings.metaCMV ?? 35;
   const dentroMeta = rv.receita > 0 && rv.cmvPct <= meta;
   const baixos = abaixoDoMinimo(d.insumos);
-  const producoes = d.producoes.filter((p) => noIntervalo(p.em, de, ate));
+  const producoes = d.producoes.filter((p) => !p.cancelada && noIntervalo(p.em, de, ate));
   const custoProducao = producoes.reduce((a, p) => a + p.custoTotal, 0);
   const lotesProduzidos = producoes.reduce((a, p) => a + (p.lotes || 0), 0);
 

@@ -27,10 +27,11 @@ O sistema **não vem com dados de exemplo**. Tudo o que aparece nas telas foi ca
 3. **Custo médio ponderado.** Cada compra recalcula o custo médio do insumo. As saídas usam o custo médio do momento.
 4. **Venda consome os insumos da ficha técnica.** O CMV da venda é congelado no momento em que ela é registrada; mudanças futuras de preço não alteram o passado.
 5. **Produto sem ficha** (bebida, revenda) usa o custo informado no cadastro e não baixa insumos.
-6. **Produção** é só para fichas do tipo “Preparo (vira insumo)”, como molhos e blends. Produzir consome os insumos da ficha e dá entrada no insumo de saída. Itens do cardápio consomem insumos diretamente na venda, sem precisar produzir antes.
+6. **Produção** é só para fichas do tipo “Preparo (vira insumo)”, como molhos e blends. Produzir consome os insumos da ficha e dá entrada no insumo de saída. Itens do cardápio consomem insumos diretamente na venda, sem precisar produzir antes. Cada unidade vendida consome **uma porção** da ficha (quantidade da receita ÷ rendimento). Uma produção errada é desfeita em **Cardápio → Produção → Cancelar produção**, que estorna tudo de uma vez.
 7. **Estoque negativo** exige autorização e justificativa, que ficam registradas na movimentação.
 8. **Compra de insumo não é despesa.** Ela vira estoque. A despesa aparece no CMV quando o insumo é vendido. Despesas operacionais (aluguel, gás, energia etc.) são lançadas no Financeiro.
 9. **Cancelar venda** devolve o estoque por estorno, marca a venda como cancelada e cancela a receita financeira vinculada.
+10. **Movimentos de venda ou de produção não são estornados sozinhos** no Histórico: corrija pelo cancelamento da venda ou da produção.
 
 ---
 
@@ -87,8 +88,9 @@ Depois abra o endereço no celular e use **“Adicionar à tela inicial”**. A 
 - O backup é um arquivo JSON com todos os cadastros, movimentações, vendas e lançamentos.
 - Ao restaurar, o sistema valida o arquivo, mostra uma prévia com as quantidades, exige um segundo toque de confirmação e guarda automaticamente uma cópia dos dados atuais antes de substituir. Também é possível baixar um backup dos dados atuais antes da restauração.
 - Se o arquivo de dados ficar corrompido, o app entra em **modo de recuperação**: permite baixar o arquivo com problema, restaurar um backup ou começar do zero, sem apagar o original.
-- Duas abas abertas ao mesmo tempo são compatíveis: cada alteração relê o armazenamento antes de gravar.
-- O `localStorage` costuma ter limite de cerca de 5 MB. O app mostra o uso em Configurações.
+- Duas abas abertas ao mesmo tempo são compatíveis: cada alteração relê o armazenamento antes de gravar. Se outra aba gravou dados de uma versão mais nova do app, ou se os dados salvos estiverem danificados, a gravação é interrompida (nada é sobrescrito) e o app pede para recarregar ou entra em modo de recuperação.
+- O limite do `localStorage` muda de navegador para navegador. O app **mede a capacidade real** ao abrir, avisa a partir de 70% de uso e, acima de 90%, **para de gravar** para proteger os dados (nada é apagado para liberar espaço). Baixe um backup assim que o aviso aparecer.
+- **Configurações → Diagnóstico de rendimento** lista vendas antigas que baixaram estoque a mais (versões anteriores ignoravam o rendimento da ficha). Corrija com uma contagem física em Estoque → Inventário.
 
 ---
 

@@ -37,12 +37,15 @@ export function inicio(ctx, el) {
   const meta = d.settings.metaCMV ?? 35;
   const nomeInsumo = (id) => d.insumos.find((i) => i.id === id)?.nome || 'Insumo removido';
   const nomeFornecedor = (id) => d.fornecedores.find((f) => f.id === id)?.nome || '';
+  const cap = ctx.store.capacidade();
 
   el.innerHTML = `
     <h1>${esc(d.settings.nome)}</h1>
     <p class="mut">Gestão de estoque, custos, vendas e financeiro</p>
     ${ctx.backendReal ? '' : '<div class="card erro"><b>Armazenamento bloqueado.</b> O navegador não permite salvar dados (aba privada?). Nada do que você fizer será mantido. Abra o app em uma aba normal.</div>'}
     ${ctx.store.aviso() ? `<div class="card aviso">${esc(ctx.store.aviso())}</div>` : ''}
+    ${cap.nivel === 'alerta' || cap.nivel === 'critico' ? `<div class="card ${cap.nivel === 'critico' ? 'erro' : 'aviso'}"><b>Armazenamento em ${Math.round(cap.pct * 100)}% da capacidade deste navegador.</b>
+      ${cap.nivel === 'critico' ? 'Para proteger seus dados, novas gravações estão bloqueadas.' : 'Perto do limite, o app vai parar de gravar para proteger os dados.'} Baixe um backup agora. <button class="sec mini" data-ir="config">Ver armazenamento</button></div>` : ''}
 
     <section class="card ${precisa ? 'aviso' : ''}">
       <h2>Backup</h2>
@@ -103,7 +106,7 @@ export function inicio(ctx, el) {
     <section class="card"><h2>Cardápio</h2>
       <div class="item"><span>Fichas técnicas ativas</span><b>${d.fichas.filter((f) => f.ativo).length}</b></div>
       <div class="item"><span>Produtos ativos</span><b>${d.produtos.filter((p) => p.ativo).length}</b></div>
-      <div class="item"><span>Lotes produzidos (total)</span><b>${d.producoes.reduce((a, p) => a + (p.lotes || 0), 0)}</b></div>
+      <div class="item"><span>Lotes produzidos (total)</span><b>${d.producoes.filter((p) => !p.cancelada).reduce((a, p) => a + (p.lotes || 0), 0)}</b></div>
     </section>`;
 
   el.querySelector('#d-per').addEventListener('change', (e) => { periodo = e.target.value; inicio(ctx, el); });

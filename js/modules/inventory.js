@@ -1,7 +1,7 @@
 // Tela "Estoque": insumos, compras, perdas, inventário e histórico de movimentações.
 import { esc, toast, parseNum, fmtQtd, fmtMoeda, fmtCustoUnit, fmtData } from '../utils.js';
 import { paraBase, unidadesCompativeis } from '../calculations/units.js';
-import { registrarMovimento, estornar, diferencasInventario, aplicarInventario, comprasRecentes, ROTULOS } from '../calculations/inventory.js';
+import { registrarMovimento, estornar, diferencasInventario, aplicarInventario, comprasRecentes, ROTULOS, bloqueioEstornoIsolado } from '../calculations/inventory.js';
 import { viewInsumos } from './ingredients.js';
 
 const SUBS = [['insumos', 'Insumos'], ['compras', 'Compras'], ['perdas', 'Perdas'], ['inventario', 'Inventário'], ['historico', 'Histórico']];
@@ -103,9 +103,11 @@ function viewHistorico(ctx, box, refresh) {
   box.innerHTML = `<label for="hf">Filtrar por insumo</label><select id="hf"><option value="">Todos</option>${d.insumos.map((i) => `<option value="${i.id}" ${i.id === filtroHist ? 'selected' : ''}>${esc(i.nome)}</option>`).join('')}</select>
     <section class="card">${movs.length ? movs.map((m) => {
       const i = d.insumos.find((x) => x.id === m.insumoId);
-      const pode = m.tipo !== 'estorno' && !m.estornadoPor;
+      const bloqueio = m.tipo !== 'estorno' && !m.estornadoPor ? bloqueioEstornoIsolado(d, m) : null;
+      const pode = m.tipo !== 'estorno' && !m.estornadoPor && !bloqueio;
       return `<div class="item"><div><b>${ROTULOS[m.tipo]}</b> · ${esc(m.insumoNome)}${m.estornadoPor ? ' <span class="badge cinza">estornada</span>' : ''}${m.negativoAutorizado ? ' <span class="badge">negativo autorizado</span>' : ''}
         <div class="mut">${fmtData(m.em)}${m.descricao ? ' · ' + esc(m.descricao) : ''}</div>
+        ${bloqueio ? `<div class="mut">${esc(bloqueio.mensagem)}</div>` : ''}
         ${estornando === m.id ? `<label for="em">Motivo do estorno</label><input id="em"><button class="mini" id="eok">Confirmar estorno</button><button class="sec mini" id="ex">Cancelar</button>` : ''}</div>
         <div class="dir"><b class="${m.delta > 0 ? 'pos' : 'neg'}">${m.delta > 0 ? '+' : '−'}${fmtQtd(Math.abs(m.delta), i?.tipo)}</b><div class="mut">saldo ${fmtQtd(m.estoqueApos, i?.tipo)}</div>
         ${pode && estornando !== m.id ? `<button class="sec mini" data-e="${m.id}">Estornar</button>` : ''}</div></div>`;

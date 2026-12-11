@@ -67,19 +67,41 @@ export function registrarMovimento(dados, p) {
   return gravar(dados, ins, m);
 }
 
+// Diz por que um movimento não pode ser estornado sozinho (ou null se pode).
+// Movimentos de venda e de produção só são desfeitos pelo cancelamento da operação inteira.
+export function bloqueioEstornoIsolado(dados, mov) {
+  if (mov.vendaId) {
+    const v = dados.vendas.find((x) => x.id === mov.vendaId);
+    const ref = v ? `venda #${v.numero}` : 'uma venda';
+    return { codigo: 'VINCULADO_VENDA', mensagem: `Este movimento pertence à ${ref}. Para corrigir, cancele a venda em Vender → Histórico: o estoque, o CMV e a receita são desfeitos juntos.` };
+  }
+  if (mov.producaoId) {
+    const p = dados.producoes.find((x) => x.id === mov.producaoId);
+    const ref = p ? `produção de ${p.fichaNome}` : 'uma produção';
+    return { codigo: 'VINCULADO_PRODUCAO', mensagem: `Este movimento pertence à ${ref}. Para corrigir, cancele a produção em Cardápio → Produção: o consumo dos insumos e a entrada do preparo são desfeitos juntos.` };
+  }
+  return null;
+}
+
 // Cria uma movimentação inversa que aponta para a original. A original nunca é apagada.
+// `viaCancelamento` é usado só por cancelarVenda/cancelarProducao, que estornam a operação inteira.
 export function estornar(dados, movId, motivo, opcoes = {}) {
+  const { viaCancelamento = false, ...extras } = opcoes;
   const o = dados.movimentos.find((x) => x.id === movId);
   if (!o) throw erro('Movimentação não encontrada.');
   if (o.tipo === 'estorno') throw erro('Um estorno não pode ser estornado.');
   if (o.estornadoPor) throw erro('Esta movimentação já foi estornada.');
+  if (!viaCancelamento) {
+    const b = bloqueioEstornoIsolado(dados, o);
+    if (b) throw erro(b.mensagem, b.codigo);
+  }
   if (!String(motivo || '').trim()) throw erro('Informe o motivo do estorno.');
   const ins = achar(dados, o.insumoId);
   const delta = -o.delta;
   const m = {
     tipo: 'estorno', delta, custoTotal: o.custoTotal, descricao: `Estorno: ${motivo.trim()}`,
     origemId: o.id, estornoDe: o.id, fornecedorId: o.fornecedorId ?? null,
-    vendaId: o.vendaId ?? null, producaoId: o.producaoId ?? null, ...opcoes,
+    vendaId: o.vendaId ?? null, producaoId: o.producaoId ?? null, ...extras,
   };
   if (TIPOS_ENTRADA.includes(o.tipo)) {
     const restante = ins.estoqueAtual + delta;

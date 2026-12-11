@@ -7,6 +7,16 @@ import { criarLancamento } from './finance.js';
 
 const erro = (msg, codigo) => { const e = new Error(msg); if (codigo) e.code = codigo; return e; };
 
+// Rendimento (porções) de uma ficha de cardápio. Recusa zero, negativo ou ausente para nunca dividir por zero.
+export function rendimentoDaFicha(ficha) {
+  const r = Number(ficha.rendimento);
+  if (!Number.isFinite(r) || !(r > 0)) throw erro(`A ficha "${ficha.nome}" está sem rendimento válido. Corrija o rendimento antes de vender.`, 'RENDIMENTO_INVALIDO');
+  return r;
+}
+
+// Quantidade-base consumida de um insumo: (quantidade na receita ÷ porções da receita) × unidades vendidas.
+export const consumoPorVenda = (baseNaReceita, rendimento, unidadesVendidas) => (baseNaReceita / rendimento) * unidadesVendidas;
+
 export function criarVenda(dados, p) {
   const entradas = Array.isArray(p.itens) ? p.itens : [];
   if (!entradas.length) throw erro('Inclua pelo menos um produto na venda.');
@@ -30,19 +40,24 @@ export function criarVenda(dados, p) {
     const precoUnitario = produto.precoVenda;
     subtotal += precoUnitario * quantidade;
     custoTotal += custo * quantidade;
-    itens.push({
+    const itemVenda = {
       produtoId, produtoNome: produto.nome, quantidade, precoUnitario, custoUnitario: custo,
       fichaId: produto.fichaId || null,
-    });
+    };
+    itens.push(itemVenda);
 
     if (produto.fichaId) {
       const ficha = acharFicha(dados, produto.fichaId);
       if (!ficha.ativo) throw erro(`A ficha "${ficha.nome}" está arquivada. Reative-a antes de vender "${produto.nome}".`);
       if (ficha.tipo !== 'produto') throw erro(`A ficha "${ficha.nome}" é um preparo e não pode ser vendida diretamente.`);
+      const rendimento = rendimentoDaFicha(ficha);
+      // Guarda o rendimento usado na baixa: o diagnóstico do B1 separa vendas novas (corretas) das antigas.
+      itemVenda.rendimentoFicha = rendimento;
       for (const item of ficha.itens) {
         const insumo = dados.insumos.find((i) => i.id === item.insumoId);
         if (!insumo) throw erro(`Um insumo da ficha "${ficha.nome}" não existe mais.`);
-        const qtd = paraBase(item.quantidade, item.unidade, insumo) * quantidade;
+        // A ficha descreve a receita inteira; cada unidade vendida consome uma porção (receita ÷ rendimento).
+        const qtd = consumoPorVenda(paraBase(item.quantidade, item.unidade, insumo), rendimento, quantidade);
         const mov = registrarMovimento(dados, {
           insumoId: insumo.id, tipo: 'consumo_venda', quantidade: qtd,
           descricao: `Venda #${numero} — ${produto.nome}`,
@@ -88,7 +103,7 @@ export function cancelarVenda(dados, vendaId, motivo) {
 
   for (const movId of venda.movimentosIds || []) {
     const mov = dados.movimentos.find((x) => x.id === movId);
-    if (mov && !mov.estornadoPor) estornar(dados, movId, `Cancelamento da venda #${venda.numero}: ${m}`);
+    if (mov && !mov.estornadoPor) estornar(dados, movId, `Cancelamento da venda #${venda.numero}: ${m}`, { viaCancelamento: true });
   }
 
   venda.cancelada = true;

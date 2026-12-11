@@ -29,7 +29,7 @@ function aplicarTema(t) {
 aplicarTema(store.obter().settings.tema);
 
 const ctx = { store, backendReal, aplicarTema, persistente: null, rerender: () => router.desenhar() };
-const emRecuperacao = () => ['corrompido', 'erro'].includes(store.status());
+const emRecuperacao = () => ['corrompido', 'erro', 'desatualizado'].includes(store.status());
 const tela = (fn) => (c, el) => (emRecuperacao() ? telaRecuperacao(c, el) : fn(c, el));
 const svg = (p) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 
@@ -50,6 +50,21 @@ const router = iniciarRouter({
 
 addEventListener('error', (e) => toast('Erro inesperado: ' + e.message, 'erro'));
 addEventListener('unhandledrejection', (e) => toast('Erro inesperado: ' + (e.reason?.message || e.reason), 'erro'));
+
+// Mede a capacidade real do localStorage deste navegador (varia entre navegadores) depois da primeira tela.
+// O resultado alimenta o aviso preventivo e o bloqueio de gravações sem margem segura.
+if (backendReal && store.capacidadeDesatualizada()) {
+  setTimeout(() => {
+    try {
+      const antes = store.capacidade().nivel;
+      const c = store.medirCapacidade();
+      // Avisa sem redesenhar a tela (não apaga um formulário em preenchimento).
+      if (c.nivel !== antes && (c.nivel === 'alerta' || c.nivel === 'critico')) {
+        toast(`Armazenamento em ${Math.round(c.pct * 100)}% da capacidade deste navegador. Baixe um backup em Configurações.`, 'erro');
+      }
+    } catch (e) { console.warn('Não foi possível medir o armazenamento:', e.message); }
+  }, 1500);
+}
 
 // Pede ao navegador para não apagar os dados do app quando faltar espaço no aparelho.
 navigator.storage?.persist?.().then((ok) => { ctx.persistente = ok; }).catch(() => {});
