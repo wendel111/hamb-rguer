@@ -1,9 +1,9 @@
 // Vender: monta o carrinho, registra a venda (baixa estoque pela ficha) e mostra o histórico.
-import { esc, toast, parseNum, fmtMoeda, fmtData, fmtPct, hoje, inicioDoMes, uid } from '../utils.js';
+import { esc, toast, parseNum, fmtMoeda, fmtData, fmtDia, fmtPct, hoje, inicioDoMes, uid } from '../utils.js';
 import { margemProduto } from '../calculations/recipes.js';
-import { criarVenda, cancelarVenda, resumoVendas, calcularDesconto, conferirPagamentos, pagamentosDaVenda } from '../calculations/sales.js';
+import { criarVenda, cancelarVenda, registrarReembolso, estornarReembolso, lancamentoDaVenda, resumoVendas, calcularDesconto, conferirPagamentos, pagamentosDaVenda } from '../calculations/sales.js';
 import { centavos, reais, arredInt } from '../calculations/money.js';
-import { FORMAS_PAGAMENTO } from '../calculations/finance.js';
+import { FORMAS_PAGAMENTO, valorPago, valorReembolsado, reembolsosDe } from '../calculations/finance.js';
 import { vazio, opcoes, kpi } from '../ui.js';
 
 const ABAS = [['nova', 'Nova venda'], ['historico', 'Histórico']];
@@ -20,11 +20,15 @@ let permitirNegativo = false;
 let justificativa = '';
 let cancelando = null;
 let motivoCancelamento = '';
+let modoCancelamento = '';
+let devolvendo = null;
+let estornandoReembolso = null;
+let chaveReembolso = null;
 
 export function vender(ctx, el) {
   el.innerHTML = `<h1>Vender</h1><div class="seg">${ABAS.map(([k, n]) => `<button class="${k === sub ? 'on' : ''}" data-s="${k}">${n}</button>`).join('')}</div><div id="v"></div>`;
   el.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => {
-    sub = b.dataset.s; cancelando = null; vender(ctx, el);
+    sub = b.dataset.s; cancelando = null; devolvendo = null; estornandoReembolso = null; vender(ctx, el);
   }));
   const box = el.querySelector('#v');
   if (sub === 'nova') viewNova(ctx, box, () => vender(ctx, el));
@@ -181,6 +185,40 @@ function viewHistorico(ctx, box, refresh) {
   const d = ctx.store.obter();
   const resumo = resumoVendas(d.vendas, inicioDoMes(), hoje());
   const vendas = d.vendas.slice(-60).reverse();
+  const formas = (sel) => FORMAS_PAGAMENTO.map((f) => `<option${f === sel ? ' selected' : ''}>${esc(f)}</option>`).join('');
+
+  const blocoDinheiro = (v, lanc) => {
+    if (!lanc) return '';
+    const recebido = valorPago(lanc), devolvido = valorReembolsado(lanc);
+    const linhas = reembolsosDe(lanc).map((r) => `<div class="mut${r.estornado ? '' : ' neg'}">Devolvido ${fmtDia(r.em)}: ${fmtMoeda(r.valor)} · ${esc(r.forma || '')} · ${esc(r.motivo || '')}${r.estornado ? ` <span class="badge cinza">estornado: ${esc(r.motivoEstorno || '')}</span>` : ''}
+      ${!r.estornado && estornandoReembolso === r.id ? `<label for="erm">Motivo do estorno do reembolso</label><input id="erm"><button class="mini" id="erok" data-v="${v.id}">Confirmar estorno</button><button class="sec mini" id="erx">Voltar</button>` : ''}
+      ${!r.estornado && estornandoReembolso !== r.id ? `<button class="sec mini" data-er="${r.id}">Estornar reembolso</button>` : ''}</div>`).join('');
+    const tipo = v.cancelada ? (v.tipoCancelamento === 'reembolso' ? '<div class="mut">Cancelada com reembolso: a entrada continua no caixa e a devolução sai na data do reembolso.</div>'
+      : '<div class="mut">Cancelada como registro por engano: o recebimento não conta no caixa.</div>') : '';
+    return `${tipo}${devolvido > 0 ? `<div class="mut">Recebido ${fmtMoeda(recebido)} · devolvido ${fmtMoeda(devolvido)}</div>` : ''}${linhas}`;
+  };
+
+  const formCancelar = (v, lanc) => {
+    const aDevolver = lanc ? reais(Math.max(0, centavos(valorPago(lanc)) - centavos(valorReembolsado(lanc)))) : 0;
+    const formaPadrao = pagamentosDaVenda(v)[0]?.forma || 'Dinheiro';
+    return `<label for="cmodo">O que aconteceu com o dinheiro?</label>
+      <select id="cmodo"><option value="">Escolha…</option>
+        <option value="reembolso"${modoCancelamento === 'reembolso' ? ' selected' : ''}>O cliente pagou e recebeu o dinheiro de volta (${fmtMoeda(aDevolver)})</option>
+        <option value="anulacao"${modoCancelamento === 'anulacao' ? ' selected' : ''}>Venda registrada por engano: o dinheiro não entrou</option></select>
+      <div id="crb" style="display:${modoCancelamento === 'reembolso' ? '' : 'none'}"><div class="g2"><div><label for="cdt">Data do reembolso</label><input id="cdt" type="date" value="${hoje()}"></div>
+        <div><label for="cfm">Devolvido em</label><select id="cfm">${formas(formaPadrao)}</select></div></div></div>
+      <label for="cm">Motivo do cancelamento</label><input id="cm" value="${esc(motivoCancelamento)}">
+      <button class="mini perigo" id="cok">Confirmar cancelamento</button><button class="sec mini" id="cx">Voltar</button>`;
+  };
+
+  const formDevolver = (v, lanc) => {
+    const max = reais(Math.max(0, centavos(valorPago(lanc)) - centavos(valorReembolsado(lanc))));
+    return `<p class="mut">Devolução de dinheiro sem cancelar a venda (ex.: abatimento por reclamação). O estoque e o CMV não mudam. Máximo: ${fmtMoeda(max)}.</p>
+      <div class="g2"><div><label for="dv">Valor devolvido (R$)</label><input id="dv" inputmode="decimal"></div><div><label for="ddt">Data</label><input id="ddt" type="date" value="${hoje()}"></div></div>
+      <label for="dfm">Devolvido em</label><select id="dfm">${formas(pagamentosDaVenda(v)[0]?.forma || 'Dinheiro')}</select>
+      <label for="dmo">Motivo</label><input id="dmo">
+      <button class="mini" id="dok">Registrar devolução</button><button class="sec mini" id="dx">Voltar</button>`;
+  };
 
   box.innerHTML = `<div class="kpis">
       ${kpi('Vendas hoje', fmtMoeda(resumoVendas(d.vendas, hoje(), hoje()).receita))}
@@ -188,25 +226,59 @@ function viewHistorico(ctx, box, refresh) {
       ${kpi('CMV no mês', fmtPct(resumo.cmvPct), fmtMoeda(resumo.custo))}
       ${kpi('Ticket médio', fmtMoeda(resumo.ticketMedio))}
     </div>
-    <section class="card">${vendas.length ? vendas.map((v) => `<div class="item"><div><b>Venda #${v.numero}</b> ${v.cancelada ? '<span class="badge">cancelada</span>' : ''}
+    <section class="card">${vendas.length ? vendas.map((v) => {
+      const lanc = lancamentoDaVenda(d, v);
+      const podeDevolver = lanc && (!v.cancelada || v.tipoCancelamento === 'reembolso') && centavos(valorPago(lanc)) - centavos(valorReembolsado(lanc)) > 0;
+      return `<div class="item"><div><b>Venda #${v.numero}</b> ${v.cancelada ? '<span class="badge">cancelada</span>' : ''}${!v.cancelada && lanc && valorReembolsado(lanc) > 0 ? '<span class="badge">com devolução</span>' : ''}
       <div class="mut">${fmtData(v.em)} · ${pagamentosDaVenda(v).map((p) => `${esc(p.forma)} ${fmtMoeda(p.valor)}`).join(' + ') || esc(v.formaPagamento || '—')}${v.troco > 0 ? ` · troco ${fmtMoeda(v.troco)}` : ''}</div>
       ${v.desconto > 0 ? `<div class="mut">Subtotal ${fmtMoeda(v.subtotal)} · desconto ${fmtMoeda(v.desconto)}${v.descontoTipo === 'percentual' ? ` (${fmtPct(v.descontoPercentual)})` : ''}</div>` : ''}
       <div class="mut">${(v.itens || []).map((i) => `${esc(i.produtoNome)} ×${i.quantidade}`).join(' · ') || 'sem itens'}</div>
       ${v.cancelada && v.motivoCancelamento ? `<div class="mut neg">Motivo: ${esc(v.motivoCancelamento)}</div>` : ''}
+      ${blocoDinheiro(v, lanc)}
       ${v.observacao ? `<div class="mut">${esc(v.observacao)}</div>` : ''}
-      ${cancelando === v.id ? `<label for="cm">Motivo do cancelamento</label><input id="cm" value="${esc(motivoCancelamento)}">
-        <button class="mini perigo" id="cok">Confirmar cancelamento</button><button class="sec mini" id="cx">Voltar</button>` : ''}</div>
+      ${cancelando === v.id ? formCancelar(v, lanc) : ''}
+      ${devolvendo === v.id && podeDevolver ? formDevolver(v, lanc) : ''}</div>
       <div class="dir"><b>${fmtMoeda(v.total)}</b><div class="mut">CMV ${fmtMoeda(v.custoTotal)}</div>
-      ${!v.cancelada && cancelando !== v.id ? `<button class="sec mini" data-c="${v.id}">Cancelar venda</button>` : ''}</div></div>`).join('') : '<p class="mut">Nenhuma venda registrada ainda. Use a aba "Nova venda".</p>'}</section>`;
+      ${!v.cancelada && cancelando !== v.id && devolvendo !== v.id ? `<button class="sec mini" data-c="${v.id}">Cancelar venda</button>` : ''}
+      ${podeDevolver && cancelando !== v.id && devolvendo !== v.id ? `<button class="sec mini" data-dv="${v.id}">Devolver valor</button>` : ''}</div></div>`;
+    }).join('') : '<p class="mut">Nenhuma venda registrada ainda. Use a aba "Nova venda".</p>'}</section>`;
 
-  box.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', () => { cancelando = b.dataset.c; motivoCancelamento = ''; refresh(); }));
-  box.querySelector('#cx')?.addEventListener('click', () => { cancelando = null; refresh(); });
+  const limpar = () => { cancelando = null; devolvendo = null; estornandoReembolso = null; motivoCancelamento = ''; modoCancelamento = ''; };
+  box.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', () => { limpar(); cancelando = b.dataset.c; chaveReembolso = uid(); refresh(); }));
+  box.querySelectorAll('[data-dv]').forEach((b) => b.addEventListener('click', () => { limpar(); devolvendo = b.dataset.dv; chaveReembolso = uid(); refresh(); }));
+  box.querySelectorAll('[data-er]').forEach((b) => b.addEventListener('click', () => { limpar(); estornandoReembolso = b.dataset.er; refresh(); }));
+  box.querySelector('#cx')?.addEventListener('click', () => { limpar(); refresh(); });
+  box.querySelector('#dx')?.addEventListener('click', () => { limpar(); refresh(); });
+  box.querySelector('#erx')?.addEventListener('click', () => { limpar(); refresh(); });
+  box.querySelector('#cmodo')?.addEventListener('change', (e) => {
+    modoCancelamento = e.target.value;
+    box.querySelector('#crb').style.display = modoCancelamento === 'reembolso' ? '' : 'none';
+  });
   box.querySelector('#cok')?.addEventListener('click', () => {
     motivoCancelamento = box.querySelector('#cm').value;
+    modoCancelamento = box.querySelector('#cmodo').value;
+    if (!modoCancelamento) return toast('Escolha o que aconteceu com o dinheiro.', 'erro');
     if (!motivoCancelamento.trim()) return toast('Informe o motivo do cancelamento.', 'erro');
-    const r = ctx.store.atualizar((x) => cancelarVenda(x, cancelando, motivoCancelamento), 'Venda cancelada');
+    const opcoes = modoCancelamento === 'reembolso' ? { modo: 'reembolso', em: box.querySelector('#cdt').value, forma: box.querySelector('#cfm').value, chave: chaveReembolso } : { modo: 'anulacao' };
+    const r = ctx.store.atualizar((x) => cancelarVenda(x, cancelando, motivoCancelamento, opcoes), 'Venda cancelada');
     if (!r.ok) return toast(r.erro, 'erro');
-    toast('Venda cancelada. O estoque foi devolvido e a receita, cancelada.');
-    cancelando = null; motivoCancelamento = ''; refresh();
+    toast(modoCancelamento === 'reembolso' ? 'Venda cancelada. O estoque voltou e o reembolso saiu do caixa na data informada.' : 'Venda cancelada como registro por engano. O estoque voltou e o recebimento saiu do caixa.');
+    limpar(); refresh();
+  });
+  box.querySelector('#dok')?.addEventListener('click', () => {
+    const valor = parseNum(box.querySelector('#dv').value);
+    if (!(valor > 0)) return toast('Informe o valor devolvido (maior que zero).', 'erro');
+    const dados = { valor, em: box.querySelector('#ddt').value, forma: box.querySelector('#dfm').value, motivo: box.querySelector('#dmo').value, chave: chaveReembolso };
+    const r = ctx.store.atualizar((x) => registrarReembolso(x, devolvendo, dados), 'Devolução de valor');
+    if (!r.ok) return toast(r.erro, 'erro');
+    toast(`Devolução de ${fmtMoeda(valor)} registrada.`);
+    limpar(); refresh();
+  });
+  box.querySelector('#erok')?.addEventListener('click', (e) => {
+    const motivo = box.querySelector('#erm').value;
+    const r = ctx.store.atualizar((x) => estornarReembolso(x, e.target.dataset.v, estornandoReembolso, motivo), 'Estorno de reembolso');
+    if (!r.ok) return toast(r.erro, 'erro');
+    toast('Reembolso estornado. Ele continua no histórico.');
+    limpar(); refresh();
   });
 }

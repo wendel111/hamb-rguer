@@ -1,11 +1,11 @@
 // Vendas: baixa os insumos pela ficha do produto, congela preços, desconto e custo do momento e gera a receita financeira.
 // Dinheiro em centavos inteiros (money.js); a venda guarda reais com 2 casas.
-import { uid, agora, noIntervalo } from '../utils.js';
+import { uid, agora, noIntervalo, diaDe, hoje } from '../utils.js';
 import { paraBase } from './units.js';
 import { registrarMovimento, estornar } from './inventory.js';
 import { acharProduto, acharFicha } from './recipes.js';
-import { criarLancamento, FORMAS_PAGAMENTO } from './finance.js';
-import { centavos, reais, arredInt, ratear, formatarMoeda } from './money.js';
+import { criarLancamento, FORMAS_PAGAMENTO, valorPago, reembolsosDe, reembolsosAtivos, reembolsadoCent, valorReembolsado } from './finance.js';
+import { centavos, reais, arredInt, ratear, formatarMoeda, exigirCentavos } from './money.js';
 
 const erro = (msg, codigo) => { const e = new Error(msg); if (codigo) e.code = codigo; return e; };
 
@@ -179,12 +179,32 @@ export function criarVenda(dados, p) {
 }
 
 // Cancela a venda: devolve o estoque por estorno, marca a venda e cancela a receita financeira.
-export function cancelarVenda(dados, vendaId, motivo) {
+// Cancelamento de venda. O estoque sempre volta por estorno e a venda sai da receita e do CMV (DRE pela data da venda).
+// O que muda é o dinheiro:
+//  modo 'anulacao' (padrão, comportamento anterior): a venda foi registrada por engano e o dinheiro não entrou.
+//                   O recebimento sai do caixa. Recusado se já houve devolução de dinheiro.
+//  modo 'reembolso': o cliente pagou e recebeu o dinheiro de volta. A entrada original fica no caixa na data dela
+//                   e o que ainda não foi devolvido vira uma saída na data do reembolso (`em`).
+export function cancelarVenda(dados, vendaId, motivo, opcoes = {}) {
   const venda = dados.vendas.find((v) => v.id === vendaId);
   if (!venda) throw erro('Venda não encontrada.');
-  if (venda.cancelada) throw erro('Esta venda já está cancelada.');
+  if (venda.cancelada) throw erro('Esta venda já está cancelada.', 'JA_CANCELADA');
   const m = String(motivo || '').trim();
   if (!m) throw erro('Informe o motivo do cancelamento.');
+  const modo = opcoes.modo || 'anulacao';
+  if (modo !== 'anulacao' && modo !== 'reembolso') throw erro('Escolha como o cancelamento afeta o dinheiro.', 'MODO_CANCELAMENTO');
+  const lanc = lancamentoDaVenda(dados, venda);
+
+  // Validações antes de qualquer alteração.
+  let reembolso = null;
+  if (modo === 'anulacao' && lanc && reembolsosAtivos(lanc).length) {
+    throw erro(`Esta venda já teve ${formatarMoeda(valorReembolsado(lanc))} devolvidos ao cliente: o dinheiro entrou. Cancele escolhendo "o cliente pagou e recebeu o dinheiro de volta".`, 'REEMBOLSO_EXISTENTE');
+  }
+  if (modo === 'reembolso') {
+    if (!lanc) throw erro('Esta venda não tem lançamento financeiro; não há recebimento para reembolsar. Cancele como registro por engano.', 'SEM_LANCAMENTO');
+    const restante = centavos(valorPago(lanc)) - reembolsadoCent(lanc);
+    if (restante > 0) reembolso = novoReembolso(venda, lanc, { valor: reais(restante), em: opcoes.em, forma: opcoes.forma, motivo: `Cancelamento: ${m}`, chave: opcoes.chave });
+  }
 
   for (const movId of venda.movimentosIds || []) {
     const mov = dados.movimentos.find((x) => x.id === movId);
@@ -194,15 +214,68 @@ export function cancelarVenda(dados, vendaId, motivo) {
   venda.cancelada = true;
   venda.canceladaEm = agora();
   venda.motivoCancelamento = m;
+  venda.tipoCancelamento = modo;
 
   for (const l of dados.financeiro) {
     if (l.vendaId === venda.id && !l.cancelado) {
       l.cancelado = true;
       l.canceladoEm = agora();
       l.motivoCancelamento = `Venda #${venda.numero} cancelada`;
+      l.tipoCancelamento = modo;
     }
   }
+  if (reembolso) {
+    if (!Array.isArray(lanc.reembolsos)) lanc.reembolsos = [];
+    lanc.reembolsos.push(reembolso);
+  }
   return venda;
+}
+
+export const lancamentoDaVenda = (dados, venda) => dados.financeiro.find((l) => l.vendaId === venda.id && l.origem === 'venda') || dados.financeiro.find((l) => l.vendaId === venda.id) || null;
+
+function novoReembolso(venda, lanc, { valor, em, forma, motivo, chave }) {
+  const c = exigirCentavos(valor, 'O valor do reembolso');
+  const restante = centavos(valorPago(lanc)) - reembolsadoCent(lanc);
+  if (restante <= 0) throw erro('Todo o valor recebido desta venda já foi devolvido.', 'JA_REEMBOLSADO');
+  if (c > restante) throw erro(`O reembolso (${formatarMoeda(reais(c))}) é maior que o valor recebido ainda não devolvido (${formatarMoeda(reais(restante))}). Nada foi registrado.`, 'REEMBOLSO_ACIMA');
+  if (chave && reembolsosDe(lanc).some((r) => r.chave === chave)) throw erro('Este reembolso já foi registrado.', 'REEMBOLSO_DUPLICADO');
+  const formaFinal = forma || pagamentosDaVenda(venda)[0]?.forma || 'Dinheiro';
+  if (!FORMAS_PAGAMENTO.includes(formaFinal)) throw erro('Forma de devolução inválida.', 'FORMA_INVALIDA');
+  const dia = diaDe(em) || hoje();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) throw erro('Data do reembolso inválida.');
+  if (dia < diaDe(venda.em)) throw erro('O reembolso não pode ser anterior à venda.', 'DATA_ANTERIOR');
+  const mot = String(motivo || '').trim();
+  if (!mot) throw erro('Informe o motivo da devolução.');
+  return { id: uid(), valor: reais(c), em: dia, forma: formaFinal, motivo: mot, chave: chave || null, registradoEm: agora(), estornado: false };
+}
+
+// Devolução parcial de dinheiro (abatimento) numa venda que continua válida. Não mexe no estoque nem no CMV:
+// os itens foram consumidos. Na DRE aparece como "Devoluções e abatimentos" na data do reembolso.
+// Também serve para completar o reembolso de uma venda cancelada com reembolso.
+export function registrarReembolso(dados, vendaId, { valor, em, forma, motivo, chave = null } = {}) {
+  const venda = dados.vendas.find((v) => v.id === vendaId);
+  if (!venda) throw erro('Venda não encontrada.');
+  if (venda.cancelada && venda.tipoCancelamento !== 'reembolso') throw erro('Esta venda foi cancelada como registro por engano: não houve recebimento para devolver.', 'VENDA_ANULADA');
+  const lanc = lancamentoDaVenda(dados, venda);
+  if (!lanc) throw erro('Esta venda não tem lançamento financeiro; não há recebimento para devolver.', 'SEM_LANCAMENTO');
+  const r = novoReembolso(venda, lanc, { valor, em, forma, motivo, chave });
+  if (!Array.isArray(lanc.reembolsos)) lanc.reembolsos = [];
+  lanc.reembolsos.push(r);
+  return r;
+}
+
+// Desfaz um reembolso registrado por engano. Ele continua no histórico, marcado como estornado.
+export function estornarReembolso(dados, vendaId, reembolsoId, motivo) {
+  const venda = dados.vendas.find((v) => v.id === vendaId);
+  if (!venda) throw erro('Venda não encontrada.');
+  const lanc = lancamentoDaVenda(dados, venda);
+  const r = reembolsosDe(lanc).find((x) => x.id === reembolsoId);
+  if (!r) throw erro('Reembolso não encontrado.');
+  if (r.estornado) throw erro('Este reembolso já foi estornado.', 'JA_ESTORNADO');
+  const mot = String(motivo || '').trim();
+  if (!mot) throw erro('Informe o motivo do estorno do reembolso.');
+  Object.assign(r, { estornado: true, estornadoEm: agora(), motivoEstorno: mot });
+  return r;
 }
 
 

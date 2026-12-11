@@ -1,6 +1,6 @@
 // Service Worker: guarda os arquivos do app para abrir sem internet. Não mexe nos dados do usuário.
 // Ao alterar qualquer arquivo do app, aumente o número de VERSAO para forçar a atualização.
-const VERSAO = 'wburger-shell-v5';
+const VERSAO = 'wburger-shell-v6';
 const ARQUIVOS = ['./', './index.html', './manifest.json', './css/styles.css', './css/components.css', './js/app.js', './js/router.js', './js/storage.js', './js/utils.js', './js/ui.js',
   './js/calculations/units.js', './js/calculations/inventory.js', './js/calculations/recipes.js', './js/calculations/sales.js', './js/calculations/finance.js', './js/calculations/suppliers.js', './js/calculations/diagnostics.js', './js/calculations/money.js', './js/calculations/purchases.js', './js/calculations/dre.js',
   './js/modules/dashboard.js', './js/modules/ingredients.js', './js/modules/inventory.js', './js/modules/recipes.js', './js/modules/products.js', './js/modules/production.js',

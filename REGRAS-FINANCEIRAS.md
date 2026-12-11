@@ -17,6 +17,7 @@ Nenhum dos três substitui os outros.
 ```
   Receita bruta de vendas            (soma de preço × quantidade das vendas não canceladas)
 (−) Descontos concedidos
+(−) Devoluções e abatimentos         (dinheiro devolvido de vendas que continuam válidas, na data do reembolso)
  =  Vendas líquidas
 (+) Outras receitas operacionais     (lançamentos "Outras receitas", "Outros" e "Vendas" manuais)
  =  Receita líquida
@@ -25,6 +26,7 @@ Nenhum dos três substitui os outros.
 (−) Despesas administrativas         (aluguel, salários, energia, água, internet, gás, manutenção)
 (−) Despesas comerciais              (marketing, taxas)
 (−) Impostos e tributos
+(−) Perdas de estoque (custo)        (perdas classificadas, por motivo; fora do CMV)
 (−) Outras despesas operacionais
  =  Resultado operacional
 (−) Juros e encargos financeiros
@@ -39,9 +41,38 @@ Nenhum dos três substitui os outros.
 - transferência entre contas próprias;
 - compras de insumos (viram estoque);
 - custo de produção de preparos (vira estoque);
-- perdas de estoque. Não estão no CMV e não viram despesa automaticamente; aparecem só para acompanhamento.
+- perdas registradas antes da classificação de perdas (só acompanhamento, ver 2.1);
+- ajustes de inventário (diferença entre sistema e contagem, pelo custo).
 
-**Vendas canceladas** saem de tudo (receita, CMV e caixa). Na DRE aparecem só como informação (quantidade e valor). Não há dedução adicional, para não contar duas vezes.
+### 2.1 Perdas de estoque
+
+- Cada perda é registrada em Estoque → Perdas com um motivo: **vencimento**, **deterioração**, **erro operacional** (preparo, queda, acidente), **sobra descartada** ou **outro**.
+- Ela vale o **custo médio do insumo no momento** (o mesmo valor que sai do estoque) e entra na DRE no grupo **Perdas de estoque**, dentro das despesas operacionais, com o detalhe por motivo.
+- Não é CMV: o CMV continua sendo só o custo do que foi vendido.
+- Não gera lançamento financeiro nem mexe no caixa: o dinheiro já saiu quando o insumo foi comprado. Por isso não há dupla contagem.
+- Perda estornada sai da DRE e o estoque volta pelo custo histórico da perda.
+- **Perdas antigas** (registradas antes desta regra, sem motivo classificado) **não foram convertidas em despesa** e os registros não foram alterados. Aparecem em "Fora do resultado" e geram um aviso.
+- Perda de insumo sem custo conhecido vale zero e gera aviso.
+- Diferenças de inventário (ajustes) continuam fora do resultado nesta fase; aparecem como informação.
+
+### 2.2 Cancelamento, reembolso e devolução
+
+Toda venda é recebida no ato. Ao cancelar, é preciso dizer o que aconteceu com o dinheiro:
+
+| Situação | Estoque e CMV | DRE | Caixa |
+|---|---|---|---|
+| **Registrada por engano** (o dinheiro não entrou) | Estoque volta | A venda sai da receita | O recebimento sai do caixa (anulação) |
+| **Cliente reembolsado** (pagou e recebeu de volta) | Estoque volta | A venda sai da receita | A entrada fica na data original; o reembolso é uma **saída na data em que foi devolvido** |
+| **Devolução parcial** (abatimento, a venda continua) | Não muda (os itens foram consumidos) | "Devoluções e abatimentos" na data do reembolso | Saída na data do reembolso |
+
+- O total devolvido nunca passa do valor recebido (o troco não conta como recebido).
+- O reembolso não pode ter data anterior à venda.
+- O mesmo reembolso não é registrado duas vezes (chave do formulário) e a venda não é cancelada duas vezes.
+- Venda com devolução não pode ser cancelada como "registrada por engano", porque o dinheiro entrou.
+- Devolução parcial seguida de cancelamento devolve só o que falta, e a DRE não deduz duas vezes: a venda cancelada já saiu inteira.
+- Um reembolso lançado por engano é **estornado** (fica no histórico, marcado) e sai do caixa.
+- **Cancelamentos antigos** (antes desta regra) continuam tratados como anulação, como eram. Nenhuma venda antiga foi alterada.
+- Devolução de **itens** com volta ao estoque (ex.: refrigerante fechado) não é suportada: exigiria estorno parcial de movimentos. Use o cancelamento da venda inteira ou a devolução em dinheiro.
 
 **Despesas** entram na DRE pela data do lançamento, pagas ou não.
 
@@ -71,6 +102,7 @@ O relatório avisa quando encontra classificações que podem estar erradas. Ele
 - **Despesa manual com fornecedor:** pode ser compra de insumo lançada como despesa, que pesaria duas vezes (despesa e CMV).
 - **Compras anteriores à P1 sem conta a pagar:** não aparecem no caixa.
 - **Diferença entre vendas e lançamentos de venda:** conciliação.
+- **Perdas sem custo** e **perdas anteriores à classificação**.
 
 ## 3. CMV e estoque
 
@@ -84,6 +116,11 @@ O relatório avisa quando encontra classificações que podem estar erradas. Ele
   - Saídas usam o médio do momento.
   - Um estorno devolve ou retira o **valor histórico** do movimento original: (saldo × médio ± custo original) ÷ novo saldo.
   - Com isso, *saldo × custo médio = soma dos custos históricos dos movimentos*. Isso é conferido nos testes.
+  - **Saldo zero:** o médio fica como referência; a próxima entrada define o custo.
+  - **Entrada sem custo** (ex.: preparo feito com insumos sem custo): com saldo valorizado, o médio se dilui e o valor do estoque não muda; sem saldo, o insumo passa a custo desconhecido (médio 0). O custo antigo nunca é herdado por unidades que não custaram nada. O movimento fica marcado como "custo incompleto".
+  - **Estoque negativo** (só com autorização): as saídas sem estoque usam o médio do momento; a compra seguinte define o custo do que sobra. A diferença entre o custo estimado e o real dessas saídas aparece na conciliação do estoque, sem reescrever vendas.
+  - **Estorno impossível de recalcular** (ex.: estornar uma compra cujo custo já saiu em vendas, deixando valor negativo; ou movimento antigo sem custo gravado): o médio fica como estava, o estorno guarda `custoMedioMantido` e a diferença (`diferencaValor`) para a conciliação. Nada é inventado.
+  - Nenhuma operação produz `NaN` ou `Infinity`; quantidade zero ou inválida é recusada.
 - **Estornos:**
   - Movimentos de venda só são desfeitos cancelando a venda; movimentos de produção, cancelando a produção.
   - Nada é estornado duas vezes.
@@ -163,5 +200,12 @@ Os campos novos são estes:
 | Item da venda | `valorBruto`, `descontoRateado`, `valorLiquido`, `custoTotal`, `custoIncompleto` |
 | Lançamento | `pagamentos`, `movimentoId` |
 | Movimento de compra | `lancamentoId`, `dataCompra`, `chave` |
+| Movimento de perda (revisão) | `motivoPerda`, `classificacaoPerda` |
+| Qualquer movimento (revisão) | `custoIncompleto`, e no estorno `custoMedioMantido` e `diferencaValor` quando o médio não pôde ser recalculado |
+| Lançamento de venda (revisão) | `reembolsos`, `tipoCancelamento` |
+| Venda (revisão) | `tipoCancelamento` (`anulacao` ou `reembolso`) |
+| Produção (revisão) | `custoIncompleto` |
+
+A revisão não mudou a versão dos dados (continua 3): os campos novos são opcionais e os registros antigos são lidos sem eles.
 
 Um lançamento antigo só passa a ter lista de pagamentos quando o usuário registra ou estorna um pagamento nele. O pagamento antigo é preservado, com a mesma data.

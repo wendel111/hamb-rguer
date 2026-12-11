@@ -213,7 +213,7 @@ export function produzir(dados, { fichaId, lotes, observacao = '', permitirNegat
   const quantidade = base * lotes;
   const producaoId = uid();
   const movimentosIds = [];
-  let custoConsumido = 0;
+  let custoConsumido = 0, custoIncompleto = false;
 
   for (const item of ficha.itens) {
     const ins = acharInsumo(dados, item.insumoId);
@@ -226,6 +226,7 @@ export function produzir(dados, { fichaId, lotes, observacao = '', permitirNegat
     });
     movimentosIds.push(mov.id);
     custoConsumido += mov.custoTotal;
+    if (mov.custoIncompleto) custoIncompleto = true;
   }
 
   // A entrada do preparo vale exatamente o custo dos insumos consumidos (soma dos movimentos de consumo).
@@ -233,7 +234,7 @@ export function produzir(dados, { fichaId, lotes, observacao = '', permitirNegat
   const entrada = registrarMovimento(dados, {
     insumoId: insumo.id, tipo: 'producao', quantidade, custoTotal: custoConsumido,
     descricao: `Produção de ${ficha.nome} (${lotes} ${lotes === 1 ? 'lote' : 'lotes'})`,
-    origemId: producaoId, producaoId,
+    origemId: producaoId, producaoId, extras: custoIncompleto ? { custoIncompleto: true } : {},
   });
   movimentosIds.push(entrada.id);
 
@@ -243,6 +244,7 @@ export function produzir(dados, { fichaId, lotes, observacao = '', permitirNegat
     custoTotal: custoConsumido, custoUnitarioBase: quantidade > 0 ? custoConsumido / quantidade : 0,
     observacao: String(observacao || '').trim(), em: agora(), movimentosIds,
     cancelada: false, canceladaEm: null, motivoCancelamento: '',
+    ...(custoIncompleto || entrada.custoIncompleto ? { custoIncompleto: true } : {}),
   };
   dados.producoes.push(producao);
   return producao;

@@ -4,7 +4,7 @@ import { esc, toast, parseNum, fmtMoeda, fmtDia, hoje, inicioDoMes, isoDia } fro
 import {
   TIPOS_LANCAMENTO, CATEGORIAS_RECEITA, CATEGORIAS_DESPESA, FORMAS_PAGAMENTO, NATUREZAS,
   criarLancamento, editarLancamento, marcarPago, cancelarLancamento, resumoFinanceiro, lancamentosNoPeriodo,
-  fluxoCaixa, emAberto, registrarPagamento, estornarPagamento, pagamentosDe, situacaoLancamento, valorPago, saldoPendente, naturezaLancamento,
+  fluxoCaixa, emAberto, registrarPagamento, estornarPagamento, pagamentosDe, situacaoLancamento, valorPago, saldoPendente, naturezaLancamento, reembolsosDe,
 } from '../calculations/finance.js';
 import { opcoes, kpi } from '../ui.js';
 
@@ -79,7 +79,7 @@ function viewResumo(ctx, box) {
     </section>
     <section class="card"><h2>Últimos pagamentos do período</h2>
       ${cx.movimentos.length ? [...cx.movimentos].reverse().slice(0, 10).map((m) => `<div class="item"><div><b>${esc(m.descricao)}</b><div class="mut">${fmtDia(m.dia)} · ${esc(rotuloNat(m.natureza))}${m.forma ? ' · ' + esc(m.forma) : ''}</div></div>
-        <b class="${m.tipo === 'receita' ? 'pos' : 'neg'}">${m.tipo === 'receita' ? '+' : '−'} ${fmtMoeda(m.valor)}</b></div>`).join('') : '<p class="mut">Nenhum pagamento no período.</p>'}
+        <b class="${m.lado === 'entrada' ? 'pos' : 'neg'}">${m.lado === 'entrada' ? '+' : '−'} ${fmtMoeda(m.valor)}</b></div>`).join('') : '<p class="mut">Nenhum pagamento no período.</p>'}
     </section>`;
 }
 
@@ -159,7 +159,8 @@ function viewLancamentos(ctx, box, el) {
     <section class="card">${lista.length ? lista.map((l) => `<div class="item"><div><b>${esc(l.descricao)}</b> ${badgeOrigem(l)} ${badgeSituacao(l)}
       <div class="mut">${fmtDia(l.em)} · ${esc(l.categoria)} · ${esc(rotuloNat(naturezaLancamento(l)))}${l.formaPagamento ? ' · ' + esc(l.formaPagamento) : ''}${l.vencimento ? ` · vence ${fmtDia(l.vencimento)}` : ''}</div>
       ${historicoPagamentos(l, false)}
-      ${l.cancelado ? `<div class="mut neg">Cancelado: ${esc(l.motivoCancelamento)}</div>` : ''}
+      ${reembolsosDe(l).map((r) => `<div class="mut${r.estornado ? '' : ' neg'}">Reembolso ${fmtDia(r.em)}: − ${fmtMoeda(r.valor)}${r.forma ? ' · ' + esc(r.forma) : ''}${r.estornado ? ' (estornado)' : ''}</div>`).join('')}
+      ${l.cancelado ? `<div class="mut neg">Cancelado: ${esc(l.motivoCancelamento)}${l.tipoCancelamento === 'reembolso' ? ' (com reembolso: a entrada continua no caixa)' : ''}</div>` : ''}
       ${cancelando === l.id ? `<label for="lm">Motivo do cancelamento</label><input id="lm" value="${esc(motivo)}"><button class="mini perigo" id="lok">Confirmar</button><button class="sec mini" id="lx">Voltar</button>` : ''}</div>
       <div class="dir"><b class="${l.tipo === 'receita' ? 'pos' : 'neg'}">${l.tipo === 'receita' ? '+' : '−'} ${fmtMoeda(l.valor)}</b>
       ${l.origem === 'manual' && !l.cancelado ? `<div><button class="sec mini" data-pg="${l.id}">${l.pago ? 'Marcar pendente' : 'Quitar'}</button>

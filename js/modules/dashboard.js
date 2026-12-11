@@ -60,9 +60,9 @@ export function inicio(ctx, el) {
     <div class="linha-titulo"><b>Indicadores</b><select id="d-per" aria-label="Período dos indicadores">${PERIODOS.map(([k, n]) => `<option value="${k}" ${k === periodo ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="kpis">
       ${kpi('Vendas hoje', fmtMoeda(vendasHoje.receita), `${vendasHoje.quantidade} venda${vendasHoje.quantidade === 1 ? '' : 's'}`)}
-      ${kpi('Faturamento líquido do período', fmtMoeda(vendas.receita), `${vendas.quantidade} venda${vendas.quantidade === 1 ? '' : 's'}`)}
-      ${kpi('CMV do período', fmtPct(vendas.cmvPct), `${fmtMoeda(vendas.custo)} · meta ${fmtPct(meta)}`, vendas.receita > 0 && vendas.cmvPct <= meta ? 'ok' : vendas.receita > 0 ? 'neg' : '')}
-      ${kpi('Lucro bruto (vendas − CMV)', fmtMoeda(vendas.lucro), `margem ${fmtPct(vendas.margemPct)}`, vendas.receita > 0 && vendas.margemPct >= 0 ? 'ok' : vendas.receita > 0 ? 'neg' : '')}
+      ${kpi('Faturamento líquido do período', fmtMoeda(dre.vendasLiquidas), `${vendas.quantidade} venda${vendas.quantidade === 1 ? '' : 's'}${dre.devolucoes ? ` · devoluções ${fmtMoeda(dre.devolucoes)}` : ''}`)}
+      ${kpi('CMV do período', fmtPct(dre.cmvPct), `${fmtMoeda(dre.cmv)} · meta ${fmtPct(meta)}`, dre.receitaLiquida > 0 && dre.cmvPct <= meta ? 'ok' : dre.receitaLiquida > 0 ? 'neg' : '')}
+      ${kpi('Lucro bruto (receita − CMV)', fmtMoeda(dre.lucroBruto), `margem ${fmtPct(dre.receitaLiquida > 0 ? (dre.lucroBruto / dre.receitaLiquida) * 100 : 0)}`, dre.receitaLiquida > 0 && dre.lucroBruto >= 0 ? 'ok' : dre.receitaLiquida > 0 ? 'neg' : '')}
     </div>
 
     <section class="card"><div class="linha-titulo"><b>Financeiro do período</b><button class="sec mini" data-ir="financeiro">Abrir</button></div>

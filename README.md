@@ -111,7 +111,8 @@ Precisa do **Node.js 20 ou mais novo**. Os testes cobrem:
 - fichas técnicas, custo por porção, produtos, margem e produção de preparos;
 - vendas, CMV, desconto, estoque insuficiente, cancelamento e financeiro vinculado;
 - lançamentos financeiros, filtros por período, pendências e cancelamento;
-- DRE gerencial, fluxo de caixa, compras a pagar, pagamentos parciais, rateio de desconto, pagamento dividido, precisão em centavos e preservação de dados antigos (Fase P1).
+- DRE gerencial, fluxo de caixa, compras a pagar, pagamentos parciais, rateio de desconto, pagamento dividido, precisão em centavos e preservação de dados antigos (Fase P1);
+- perdas como despesa operacional, cancelamento com reembolso, devolução parcial e casos extremos do custo médio (revisão da P1).
 
 > O test runner do Node não é necessário para usar o app. Ele serve para garantir que as contas continuam corretas depois de mudanças no código.
 

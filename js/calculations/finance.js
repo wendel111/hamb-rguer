@@ -55,7 +55,7 @@ const GRUPO_DESPESA = {
   Marketing: 'comerciais', Taxas: 'comerciais', Impostos: 'tributarias',
 };
 export const grupoDespesa = (categoria) => GRUPO_DESPESA[categoria] || 'outras';
-export const ROTULOS_GRUPO_DESPESA = { administrativas: 'Despesas administrativas', comerciais: 'Despesas comerciais (marketing, taxas)', tributarias: 'Impostos e tributos', outras: 'Outras despesas operacionais' };
+export const ROTULOS_GRUPO_DESPESA = { administrativas: 'Despesas administrativas', comerciais: 'Despesas comerciais (marketing, taxas)', tributarias: 'Impostos e tributos', perdas: 'Perdas de estoque (custo)', outras: 'Outras despesas operacionais' };
 
 // ---------- Pagamentos ----------
 // Lançamentos novos guardam `pagamentos: [{ id, valor, em, forma, estornado }]`.
@@ -78,6 +78,17 @@ export function pagamentosDe(l) {
 export const pagamentosAtivos = (l) => pagamentosDe(l).filter((p) => !p.estornado);
 const pagoCent = (l) => pagamentosAtivos(l).reduce((a, p) => a + (centavos(p.valor) || 0), 0);
 export const valorPago = (l) => reais(pagoCent(l));
+
+// ---------- Reembolsos (devolução de dinheiro de uma venda já recebida) ----------
+// Ficam em `reembolsos: [{ id, valor, em, forma, motivo, chave, estornado }]` no lançamento da venda.
+// A entrada original continua no caixa na data dela; o reembolso é uma saída na data em que o dinheiro foi devolvido.
+export const reembolsosDe = (l) => (Array.isArray(l?.reembolsos) ? l.reembolsos : []);
+export const reembolsosAtivos = (l) => reembolsosDe(l).filter((r) => !r.estornado);
+export const reembolsadoCent = (l) => reembolsosAtivos(l).reduce((a, r) => a + (centavos(r.valor) || 0), 0);
+export const valorReembolsado = (l) => reais(reembolsadoCent(l));
+// Lançamento cancelado só sai do caixa quando foi anulado (registro por engano, dinheiro não entrou).
+// Cancelamento com reembolso mantém a entrada e mostra a devolução. Cancelamentos antigos (sem tipo) são anulações.
+export const contaNoCaixa = (l) => !l.cancelado || l.tipoCancelamento === 'reembolso';
 export const saldoPendente = (l) => (l.cancelado ? 0 : reais(Math.max(0, centavos(l.valor) - pagoCent(l))));
 export function situacaoLancamento(l) {
   if (l.cancelado) return 'cancelado';
@@ -269,7 +280,7 @@ export function fluxoCaixa(lancamentos, de, ate) {
   const movimentos = [];
   let entradas = 0, saidas = 0;
   for (const l of lancamentos) {
-    if (l.cancelado) continue;
+    if (!contaNoCaixa(l)) continue;
     const nat = naturezaLancamento(l);
     const grupo = NATUREZAS[nat].grupo;
     if (grupo === 'fora') continue;
@@ -281,7 +292,17 @@ export function fluxoCaixa(lancamentos, de, ate) {
       grupos[grupo][lado] += c;
       porNatureza[nat] = porNatureza[nat] || { entradas: 0, saidas: 0 };
       porNatureza[nat][lado] += c;
-      movimentos.push({ dia: diaDe(p.em), descricao: l.descricao, natureza: nat, tipo: l.tipo, valor: reais(c), lancamentoId: l.id, forma: p.forma || null });
+      movimentos.push({ dia: diaDe(p.em), descricao: l.descricao, natureza: nat, tipo: l.tipo, lado: lado === 'entradas' ? 'entrada' : 'saida', valor: reais(c), lancamentoId: l.id, forma: p.forma || null });
+    }
+    for (const r of reembolsosAtivos(l)) {
+      if (!noIntervalo(r.em, de, ate)) continue;
+      const c = centavos(r.valor) || 0;
+      const lado = l.tipo === 'receita' ? 'saidas' : 'entradas';
+      if (lado === 'entradas') entradas += c; else saidas += c;
+      grupos[grupo][lado] += c;
+      porNatureza[nat] = porNatureza[nat] || { entradas: 0, saidas: 0 };
+      porNatureza[nat][lado] += c;
+      movimentos.push({ dia: diaDe(r.em), descricao: `Reembolso — ${l.descricao}`, natureza: nat, tipo: l.tipo, lado: lado === 'entradas' ? 'entrada' : 'saida', reembolso: true, valor: reais(c), lancamentoId: l.id, forma: r.forma || null });
     }
   }
   const emReais = (g) => ({ entradas: reais(g.entradas), saidas: reais(g.saidas), saldo: reais(g.entradas - g.saidas) });

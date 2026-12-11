@@ -37,6 +37,7 @@ function gravar(dados, ins, m) {
     descricao: m.descricao || '', origemId: m.origemId ?? null, estornoDe: m.estornoDe ?? null, estornadoPor: null,
     fornecedorId: m.fornecedorId ?? null, vendaId: m.vendaId ?? null, producaoId: m.producaoId ?? null,
     negativoAutorizado: autorizado, justificativaNegativo: autorizado ? String(m.justificativaNegativo).trim() : '',
+    ...(m.extras || {}),
   };
   dados.movimentos.push(mov);
   return mov;
@@ -55,18 +56,55 @@ export function registrarMovimento(dados, p) {
   if (!ins.ativo) throw erro(`${ins.nome} está arquivado. Reative o insumo para movimentar.`);
   if (!Number.isFinite(p.quantidade) || !(p.quantidade > 0)) throw erro('A quantidade deve ser maior que zero.');
   const sinal = SINAIS[p.tipo];
-  const m = { ...p, delta: sinal * p.quantidade, custoTotal: p.custoTotal ?? 0 };
+  const m = { ...p, delta: sinal * p.quantidade, custoTotal: p.custoTotal ?? 0, extras: { ...(p.extras || {}) } };
   if (TIPOS_ENTRADA.includes(p.tipo)) {
     if (!Number.isFinite(m.custoTotal) || m.custoTotal < 0) throw erro('O valor não pode ser negativo.');
     if (p.tipo === 'compra' && !(m.custoTotal > 0)) throw erro('O valor da compra deve ser maior que zero.');
     if (m.custoTotal > 0) {
       m.custoMedioNovo = custoMedioPonderado({ estoqueAnterior: ins.estoqueAtual, custoAnterior: ins.custoMedio, qtdCompra: p.quantidade, custoTotal: m.custoTotal, custoConhecido: ins.custoConhecido });
       m.custoConhecidoNovo = true;
+    } else if (ins.custoConhecido && ins.estoqueAtual > EPS) {
+      // Entrada sem custo sobre saldo com custo conhecido: o valor do estoque é conservado e o médio se dilui.
+      // (Antes o médio ficava igual e as unidades sem custo ganhavam um valor que nunca foi pago.)
+      m.custoMedioNovo = (ins.estoqueAtual * ins.custoMedio) / (ins.estoqueAtual + p.quantidade);
+      m.extras.custoIncompleto = true;
+    } else if (ins.custoConhecido) {
+      // Sem saldo valorizado para diluir: o custo destas unidades é desconhecido. Não herda o custo antigo.
+      m.custoMedioNovo = 0;
+      m.custoConhecidoNovo = false;
+      m.extras.custoIncompleto = true;
+    } else {
+      m.extras.custoIncompleto = true;
     }
   } else {
     m.custoTotal = p.quantidade * ins.custoMedio; // saídas e ajustes valem o custo médio do momento
+    if (!ins.custoConhecido) m.extras.custoIncompleto = true;
   }
   return gravar(dados, ins, m);
+}
+
+// ---------- Perdas ----------
+// Perdas registradas a partir desta versão levam `motivoPerda` e `classificacaoPerda: 'despesa_operacional'`
+// e entram na DRE como grupo próprio de despesa operacional, pelo custo médio do momento (fora do CMV).
+// Perdas antigas (sem esses campos) NÃO são reclassificadas: continuam só como informação.
+export const MOTIVOS_PERDA = {
+  vencimento: 'Vencimento',
+  deterioracao: 'Deterioração (estragou)',
+  erro_operacional: 'Erro operacional (preparo, queda, acidente)',
+  sobra_descartada: 'Sobra descartada',
+  outro: 'Outro motivo',
+};
+export const CLASSIFICACAO_PERDA = 'despesa_operacional';
+export const perdaClassificada = (m) => m.tipo === 'perda' && m.classificacaoPerda === CLASSIFICACAO_PERDA;
+
+export function registrarPerda(dados, { insumoId, quantidade, motivo, observacao = '', permitirNegativo = false, justificativaNegativo = '' }) {
+  if (!MOTIVOS_PERDA[motivo]) throw erro('Escolha o motivo da perda.', 'MOTIVO_PERDA');
+  const obs = String(observacao || '').trim();
+  return registrarMovimento(dados, {
+    insumoId, tipo: 'perda', quantidade, permitirNegativo, justificativaNegativo,
+    descricao: `Perda — ${MOTIVOS_PERDA[motivo]}${obs ? ': ' + obs : ''}`,
+    extras: { motivoPerda: motivo, classificacaoPerda: CLASSIFICACAO_PERDA },
+  });
 }
 
 // Diz por que um movimento não pode ser estornado sozinho (ou null se pode).
@@ -106,16 +144,26 @@ export function estornar(dados, movId, motivo, opcoes = {}) {
   }
   const ins = achar(dados, o.insumoId);
   const delta = -o.delta;
+  // Movimento antigo sem custo gravado: o estorno não inventa um custo; fica com 0 e marcado como incompleto.
+  const custoOriginalConhecido = Number.isFinite(o.custoTotal) && o.custoTotal >= 0;
+  const custoHistorico = custoOriginalConhecido ? o.custoTotal : 0;
   const m = {
-    tipo: 'estorno', delta, custoTotal: o.custoTotal, descricao: `Estorno: ${motivo.trim()}`,
+    tipo: 'estorno', delta, custoTotal: custoHistorico, descricao: `Estorno: ${motivo.trim()}`,
     origemId: o.id, estornoDe: o.id, fornecedorId: o.fornecedorId ?? null,
-    vendaId: o.vendaId ?? null, producaoId: o.producaoId ?? null, ...extras,
+    vendaId: o.vendaId ?? null, producaoId: o.producaoId ?? null, ...extras, extras: {},
   };
+  if (!custoOriginalConhecido || o.custoIncompleto) m.extras.custoIncompleto = true;
   // Custo médio: o estorno devolve (ou retira) exatamente o valor HISTÓRICO do movimento original, nunca o custo atual.
   // Entradas estornadas saem pelo custo da entrada; saídas estornadas voltam pelo custo com que saíram.
   const restante = ins.estoqueAtual + delta;
-  const valor = ins.estoqueAtual * ins.custoMedio + Math.sign(delta) * o.custoTotal;
-  if (restante > EPS && ins.custoConhecido && valor >= -EPS) m.custoMedioNovo = Math.max(0, valor) / restante;
+  const valor = ins.estoqueAtual * ins.custoMedio + Math.sign(delta) * custoHistorico;
+  if (restante > EPS && ins.custoConhecido && custoOriginalConhecido && valor >= -EPS) m.custoMedioNovo = Math.max(0, valor) / restante;
+  else if (restante > EPS && ins.custoConhecido) {
+    // Não há como recalcular sem inventar valor (ex.: estornar uma compra cujo custo já saiu em vendas, deixando
+    // valor negativo). O médio fica como estava e a diferença fica registrada para a conciliação do estoque.
+    m.extras.custoMedioMantido = true;
+    if (custoOriginalConhecido) m.extras.diferencaValor = valor - restante * ins.custoMedio;
+  }
   const mov = gravar(dados, ins, m);
   o.estornadoPor = mov.id;
   if (obrigacao) {
@@ -194,7 +242,9 @@ export function conciliacaoValorEstoque(dados) {
     const quantidade = movs.reduce((a, m) => a + m.delta, 0);
     const valorMovimentos = movs.reduce((a, m) => a + Math.sign(m.delta) * (m.custoTotal || 0), 0);
     const valorSaldo = ins.estoqueAtual * ins.custoMedio;
-    return { insumoId: ins.id, nome: ins.nome, quantidade, estoqueAtual: ins.estoqueAtual, valorMovimentos, valorSaldo, diferenca: valorSaldo - valorMovimentos };
+    const custoIncompleto = movs.some((m) => m.custoIncompleto);
+    const estornosSemRecalculo = movs.filter((m) => m.custoMedioMantido).length;
+    return { insumoId: ins.id, nome: ins.nome, quantidade, estoqueAtual: ins.estoqueAtual, valorMovimentos, valorSaldo, diferenca: valorSaldo - valorMovimentos, custoIncompleto, estornosSemRecalculo };
   });
 }
 

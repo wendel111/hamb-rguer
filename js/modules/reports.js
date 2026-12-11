@@ -56,17 +56,19 @@ export function relatorios(ctx, el) {
       <table>
         ${linha('Receita bruta de vendas', dre.receitaBruta)}
         ${linha('(−) Descontos concedidos', -dre.descontos)}
+        ${dre.devolucoes ? linha('(−) Devoluções e abatimentos (na data do reembolso)', -dre.devolucoes) : ''}
         ${linha('= Vendas líquidas', dre.vendasLiquidas)}
         ${dre.outrasReceitas ? linha('(+) Outras receitas operacionais', dre.outrasReceitas) : ''}
         ${forte('= Receita líquida', dre.receitaLiquida)}
         ${linha('(−) CMV — custo dos produtos vendidos', -dre.cmv)}
         ${forte('= Lucro bruto', dre.lucroBruto)}
         ${dre.despesasPorGrupo.map((g) => linha(`(−) ${g.rotulo}`, -g.valor)).join('')}
+        ${dre.perdasPorMotivo.map((p) => `<tr><td class="mut">&nbsp;&nbsp;&nbsp;perdas por ${esc(p.rotulo.toLowerCase())}</td><td class="mut">${fmtMoeda(p.valor)}</td></tr>`).join('')}
         ${forte('= Resultado operacional', dre.resultadoOperacional)}
         ${linha('(−) Juros e encargos financeiros', -dre.despesasFinanceiras)}
         ${forte('= Resultado do período', dre.resultado)}
       </table>
-      <p class="mut">Competência: vendas pela data da venda, despesas pela data do lançamento (pagas ou não). O CMV é o custo congelado em cada venda e não muda se o preço dos insumos mudar depois. Vendas canceladas não entram (${dre.informativo.vendasCanceladas} no período, ${fmtMoeda(dre.informativo.valorCancelado)}).</p>
+      <p class="mut">Competência: vendas pela data da venda, despesas pela data do lançamento (pagas ou não). O CMV é o custo congelado em cada venda e não muda se o preço dos insumos mudar depois. Vendas canceladas não entram (${dre.informativo.vendasCanceladas} no período, ${fmtMoeda(dre.informativo.valorCancelado)}). Devoluções de dinheiro em vendas que continuam válidas entram na data do reembolso. Perdas de estoque são despesa operacional pelo custo médio do momento, fora do CMV.</p>
     </section>
     <section class="card"><h2>Fora do resultado</h2>
       <p class="mut">Movimentam dinheiro ou estoque, mas não são receita nem despesa.</p>
@@ -77,9 +79,10 @@ export function relatorios(ctx, el) {
         ${linha('Transferências entre contas próprias', fora.transferencias)}
         ${linha('Compras de insumos (viraram estoque)', fora.comprasEstoque)}
         ${linha(`Custo de produção de preparos (${dre.informativo.lotesProduzidos} ${dre.informativo.lotesProduzidos === 1 ? 'lote' : 'lotes'})`, dre.informativo.custoProducao)}
-        ${linha('Perdas de estoque (custo)', dre.informativo.perdasEstoque)}
+        ${linha('Perdas anteriores à classificação (não entram no resultado)', dre.informativo.perdasAnteriores)}
+        ${linha('Ajustes de inventário (líquido, pelo custo)', dre.informativo.ajustesInventario)}
       </table>
-      <p class="mut">Perdas ficam fora do CMV e não são lançadas como despesa automaticamente; aparecem aqui para acompanhamento.</p>
+      <p class="mut">Perdas registradas antes da classificação não foram convertidas em despesa: aparecem aqui só para acompanhamento. Ajustes de inventário (diferença entre o sistema e a contagem) também ficam fora do resultado.</p>
     </section>
     <section class="card"><h2>Produtos mais vendidos</h2>
       ${rv.ranking.length ? `<table><tr><td>Produto</td><td>Qtd</td><td>Receita</td></tr>${rv.ranking.map((p) => `<tr><td>${esc(p.nome)}</td><td>${fmtNum(p.quantidade)}</td><td>${fmtMoeda(p.receita)}</td></tr>`).join('')}</table>` : '<p class="mut">Nenhuma venda no período.</p>'}
