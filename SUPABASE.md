@@ -89,7 +89,7 @@ O projeto não usa Vite. As variáveis `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON
    ```
 3. Sirva a pasta (ex.: `python -m http.server 8080`) e abra `http://localhost:8080`.
 
-Ao publicar o app em um servidor, envie também o `js/config.local.js` gerado. Ele contém só a URL e a chave **pública**. Isso é seguro **porque** o banco está protegido por RLS: a chave anon sozinha não lê nada sem login e sem ser membro da empresa.
+Para publicar no GitHub Pages, siga o `PUBLICACAO.md`. Em outro servidor, envie também o `js/config.local.js` gerado. Ele contém só a URL e a chave **pública**. Isso é seguro **porque** o banco está protegido por RLS: a chave anon sozinha não lê nada sem login e sem ser membro da empresa.
 
 ---
 

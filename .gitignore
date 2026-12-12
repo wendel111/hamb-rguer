@@ -7,3 +7,6 @@ node_modules/
 !.env.example
 js/config.local.js
 supabase/.temp/
+
+# Site montado para publicar
+_site/
