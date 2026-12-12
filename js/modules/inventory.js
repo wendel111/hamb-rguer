@@ -60,14 +60,14 @@ function viewCompras(ctx, box, refresh) {
     q('#c-venc').style.display = s === 'pago' ? 'none' : '';
   };
   q('#csit').addEventListener('change', mostrar); mostrar();
-  q('#cs').addEventListener('click', () => {
+  q('#cs').addEventListener('click', async () => {
     const i = ativos.find((x) => x.id === q('#ci').value), qt = parseNum(q('#cq').value), v = parseNum(q('#cv').value);
     if (!(qt > 0)) return toast('Informe a quantidade comprada (maior que zero).', 'erro');
     if (!(v > 0)) return toast('Informe o valor total da compra (maior que zero).', 'erro');
     let base; try { base = paraBase(qt, q('#cu').value, i); } catch (e) { return toast(e.message, 'erro'); }
     const situacao = q('#csit').value;
     let res;
-    const r = ctx.store.atualizar((x) => { res = registrarCompra(x, {
+    const r = await ctx.store.atualizar((x) => { res = registrarCompra(x, {
       insumoId: i.id, quantidade: base, valorTotal: v, em: q('#cdt').value, descricao: q('#cd').value,
       fornecedorId: q('#cf').value || null, situacao, forma: situacao === 'pendente' ? null : q('#cfp').value,
       dataPagamento: q('#cdp').value, valorPago: parseNum(q('#cvp').value), vencimento: q('#cvc').value || null, chave: chaveCompra,
@@ -104,12 +104,12 @@ function viewPerdas(ctx, box, refresh) {
     <button id="ps">Registrar perda</button></section>`;
   campoQtd(box, ativos);
   box.querySelector('#pn').addEventListener('change', (e) => { box.querySelector('#pj').style.display = e.target.checked ? '' : 'none'; });
-  box.querySelector('#ps').addEventListener('click', () => {
+  box.querySelector('#ps').addEventListener('click', async () => {
     const i = ativos.find((x) => x.id === box.querySelector('#pi').value), q = parseNum(box.querySelector('#pq').value);
     if (!(q > 0)) return toast('Informe a quantidade perdida (maior que zero).', 'erro');
     let base; try { base = paraBase(q, box.querySelector('#pu').value, i); } catch (e) { return toast(e.message, 'erro'); }
     const obs = box.querySelector('#po').value.trim(), motivo = box.querySelector('#pm').value;
-    const r = ctx.store.atualizar((x) => registrarPerda(x, { insumoId: i.id, quantidade: base, motivo, observacao: obs, permitirNegativo: box.querySelector('#pn').checked, justificativaNegativo: box.querySelector('#pjt').value }), `Perda de ${i.nome}`);
+    const r = await ctx.store.atualizar((x) => registrarPerda(x, { insumoId: i.id, quantidade: base, motivo, observacao: obs, permitirNegativo: box.querySelector('#pn').checked, justificativaNegativo: box.querySelector('#pjt').value }), `Perda de ${i.nome}`);
     if (!r.ok) return toast(r.erro + (r.codigo === 'ESTOQUE_INSUFICIENTE' ? ' Confira a quantidade ou autorize o estoque negativo.' : ''), 'erro');
     toast('Perda registrada.'); refresh();
   });
@@ -126,8 +126,8 @@ function viewInventario(ctx, box, refresh) {
     ${conferir ? `<section class="card"><h2>Diferenças</h2>${difs.length ? difs.map((x) => `<div class="item"><span>${esc(x.insumo.nome)}</span><span class="${x.diff > 0 ? 'pos' : 'neg'}">${x.diff > 0 ? '+' : '−'}${fmtQtd(Math.abs(x.diff), x.insumo.tipo)}</span></div>`).join('') + '<button id="ia">Confirmar ajustes no estoque</button>' : '<p class="mut">Nenhuma diferença. O estoque já confere com a contagem.</p>'}</section>` : ''}`;
   const ler = () => { contagens = {}; box.querySelectorAll('[data-c]').forEach((e) => { const v = parseNum(e.value); if (Number.isFinite(v)) contagens[e.dataset.c] = v; }); };
   box.querySelector('#ic').addEventListener('click', () => { ler(); justInv = box.querySelector('#ij').value; if (Object.values(contagens).some((v) => v < 0)) return toast('A contagem não pode ser negativa.', 'erro'); conferir = true; refresh(); });
-  box.querySelector('#ia')?.addEventListener('click', () => {
-    const r = ctx.store.atualizar((x) => aplicarInventario(x, contagens, box.querySelector('#ij').value), 'Inventário físico aplicado');
+  box.querySelector('#ia')?.addEventListener('click', async () => {
+    const r = await ctx.store.atualizar((x) => aplicarInventario(x, contagens, box.querySelector('#ij').value), 'Inventário físico aplicado');
     if (!r.ok) return toast(r.erro, 'erro');
     contagens = {}; conferir = false; justInv = ''; toast('Estoque corrigido. Cada ajuste ficou no histórico.'); refresh();
   });
@@ -151,8 +151,8 @@ function viewHistorico(ctx, box, refresh) {
   box.querySelector('#hf').addEventListener('change', (e) => { filtroHist = e.target.value; refresh(); });
   box.querySelectorAll('[data-e]').forEach((b) => b.addEventListener('click', () => { estornando = b.dataset.e; refresh(); }));
   box.querySelector('#ex')?.addEventListener('click', () => { estornando = null; refresh(); });
-  box.querySelector('#eok')?.addEventListener('click', () => {
-    const r = ctx.store.atualizar((x) => estornar(x, estornando, box.querySelector('#em').value), 'Estorno de movimentação');
+  box.querySelector('#eok')?.addEventListener('click', async () => {
+    const r = await ctx.store.atualizar((x) => estornar(x, estornando, box.querySelector('#em').value), 'Estorno de movimentação');
     if (!r.ok) return toast(r.erro, 'erro');
     estornando = null; toast('Estorno registrado. O lançamento original foi mantido.'); refresh();
   });

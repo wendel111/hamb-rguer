@@ -78,10 +78,10 @@ export function viewProducao(ctx, box, refresh, irPara) {
   box.querySelectorAll('[data-pc]').forEach((b) => b.addEventListener('click', () => { cancelando = b.dataset.pc; refresh(); }));
   q('#pc-x')?.addEventListener('click', () => { cancelando = null; refresh(); });
   q('#pc-neg')?.addEventListener('change', (e) => { q('#pc-just').style.display = e.target.checked ? '' : 'none'; });
-  q('#pc-ok')?.addEventListener('click', () => {
+  q('#pc-ok')?.addEventListener('click', async () => {
     const motivo = q('#pc-m').value;
     if (!motivo.trim()) return toast('Informe o motivo do cancelamento.', 'erro');
-    const r = ctx.store.atualizar((x) => cancelarProducao(x, cancelando, motivo, {
+    const r = await ctx.store.atualizar((x) => cancelarProducao(x, cancelando, motivo, {
       permitirNegativo: q('#pc-neg').checked, justificativaNegativo: q('#pc-j').value,
     }), 'Produção cancelada');
     if (!r.ok) return toast(r.erro + (r.codigo === 'ESTOQUE_INSUFICIENTE' ? ' O preparo já foi usado: autorize o estoque negativo com justificativa ou faça um inventário.' : ''), 'erro');
@@ -90,10 +90,10 @@ export function viewProducao(ctx, box, refresh, irPara) {
     refresh();
   });
 
-  q('#pr-ok').addEventListener('click', () => {
+  q('#pr-ok').addEventListener('click', async () => {
     const lotes = parseNum(q('#pr-lotes').value);
     if (!(lotes > 0)) return toast('Informe quantos lotes foram produzidos.', 'erro');
-    const r = ctx.store.atualizar((x) => produzir(x, {
+    const r = await ctx.store.atualizar((x) => produzir(x, {
       fichaId: q('#pr-ficha').value, lotes, observacao: q('#pr-obs').value,
       permitirNegativo: q('#pr-neg').checked, justificativaNegativo: q('#pr-j').value,
     }), 'Produção de preparo');

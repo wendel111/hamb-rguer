@@ -27,9 +27,9 @@ export function viewInsumos(ctx, box, refresh) {
   box.querySelector('#busca').addEventListener('input', (e) => { busca = e.target.value; refresh(); box.querySelector('#busca')?.focus(); });
   box.querySelector('#arq').addEventListener('change', (e) => { mostrarArq = e.target.checked; refresh(); });
   box.querySelectorAll('[data-ed]').forEach((b) => b.addEventListener('click', () => { form = b.dataset.ed; refresh(); }));
-  box.querySelectorAll('[data-ar]').forEach((b) => b.addEventListener('click', () => {
+  box.querySelectorAll('[data-ar]').forEach((b) => b.addEventListener('click', async () => {
     const i = insumos.find((x) => x.id === b.dataset.ar);
-    const r = ctx.store.atualizar((d) => definirAtivo(d, i.id, !i.ativo), `${i.ativo ? 'Arquivou' : 'Reativou'} o insumo ${i.nome}`);
+    const r = await ctx.store.atualizar((d) => definirAtivo(d, i.id, !i.ativo), `${i.ativo ? 'Arquivou' : 'Reativou'} o insumo ${i.nome}`);
     if (!r.ok) toast(r.erro, 'erro'); else { toast(i.ativo ? 'Insumo arquivado. O histórico foi mantido.' : 'Insumo reativado.'); refresh(); }
   }));
   if (form) desenharForm(ctx, box.querySelector('#frm'), refresh, form === 'novo' ? null : insumos.find((i) => i.id === form));
@@ -60,14 +60,14 @@ function desenharForm(ctx, el, refresh, ins) {
   q('#f-uc').addEventListener('change', atualizar);
   atualizar();
   q('#f-x').addEventListener('click', () => { form = null; refresh(); });
-  q('#f-ok').addEventListener('click', () => {
+  q('#f-ok').addEventListener('click', async () => {
     const f = {
       nome: q('#f-nome').value, categoria: q('#f-cat').value, tipo: q('#f-tipo').value, unidadeCompra: q('#f-uc').value,
       conteudoEmbalagem: parseNum(q('#f-emb').value), estoqueMinimo: q('#f-min').value.trim() ? parseNum(q('#f-min').value) : 0,
       qtdInicial: novo && q('#f-qi').value.trim() ? parseNum(q('#f-qi').value) : 0, custoUnitInicial: novo ? parseNum(q('#f-ci').value) : NaN,
     };
     if (Number.isNaN(f.estoqueMinimo) || Number.isNaN(f.qtdInicial)) { toast('Confira os números digitados.', 'erro'); return; }
-    const r = ctx.store.atualizar((d) => (novo ? criarInsumo(d, f) : editarInsumo(d, ins.id, f)), `${novo ? 'Cadastrou' : 'Editou'} o insumo ${f.nome.trim()}`);
+    const r = await ctx.store.atualizar((d) => (novo ? criarInsumo(d, f) : editarInsumo(d, ins.id, f)), `${novo ? 'Cadastrou' : 'Editou'} o insumo ${f.nome.trim()}`);
     if (!r.ok) { toast(r.erro, 'erro'); return; }
     toast(novo ? 'Insumo cadastrado.' : 'Alterações salvas.');
     form = null; refresh();

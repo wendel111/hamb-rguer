@@ -10,7 +10,7 @@ export const PAPEIS = {
 };
 
 const ROTAS = {
-  owner: ['inicio', 'estoque', 'cardapio', 'vender', 'mais', 'financeiro', 'fornecedores', 'relatorios', 'config', 'conta', 'usuarios'],
+  owner: ['inicio', 'estoque', 'cardapio', 'vender', 'mais', 'financeiro', 'fornecedores', 'relatorios', 'config', 'migracao', 'conta', 'usuarios'],
   gerente: ['inicio', 'estoque', 'cardapio', 'vender', 'mais', 'financeiro', 'fornecedores', 'relatorios', 'conta'],
   estoque: ['estoque', 'mais', 'fornecedores', 'conta'],
   caixa: ['vender', 'mais', 'conta'],
@@ -21,6 +21,7 @@ const ACOES = {
   'vendas.devolver': ['owner', 'gerente'],
   'usuarios.gerenciar': ['owner'],
   'empresa.renomear': ['owner'],
+  'dados.migrar': ['owner'],
   'dados.vincular': ['owner', 'gerente'],
   'resumo.financeiro': ['owner', 'gerente'],
 };

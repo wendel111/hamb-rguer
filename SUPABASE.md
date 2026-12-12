@@ -1,6 +1,6 @@
 # Login do W Burger com Supabase
 
-O login, as empresas e os usuários ficam no Supabase. Os dados de operação (vendas, estoque, cardápio, financeiro) **continuam no `localStorage` de cada aparelho**. Nada disso é enviado ao Supabase nesta etapa.
+O login, as empresas e os usuários ficam no Supabase. Os dados de operação (vendas, estoque, cardápio, financeiro) ficam no `localStorage` de cada aparelho até o proprietário ativar o modo Supabase. Este arquivo trata do login; a migração dos dados está em [MIGRACAO-SUPABASE.md](MIGRACAO-SUPABASE.md).
 
 ## O que fica onde
 

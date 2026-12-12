@@ -11,8 +11,14 @@ import { fornecedores } from './modules/suppliers.js';
 import { relatorios } from './modules/reports.js';
 import { configuracoes, telaRecuperacao } from './modules/settings.js';
 import { conta, usuarios } from './modules/account.js';
+import { migracao } from './modules/migration.js';
 import { exigirAcesso, vigiarAcesso } from './auth/fluxo.js';
 import { podeAcessar, pode } from './auth/permissoes.js';
+import { criarApi } from './dados/api.js';
+import { criarStoreRemota } from './dados/store-remota.js';
+import { criarSincronia, vigiarFonteLocal } from './dados/sincronia.js';
+import { telaCarregando, telaErroAcesso } from './auth/telas.js';
+import { sair } from './auth/servico.js';
 
 addEventListener('error', (e) => toast('Erro inesperado: ' + e.message, 'erro'));
 addEventListener('unhandledrejection', (e) => toast('Erro inesperado: ' + (e.reason?.message || e.reason), 'erro'));
@@ -33,8 +39,23 @@ const elNav = document.getElementById('nav');
 // Nada do app (nem a store com os dados locais) abre antes de o acesso ser confirmado no Supabase.
 const acesso = await exigirAcesso({ el: elApp, storage: backend });
 
-const store = criarStore(backend);
-store.carregar();
+// Uma fonte por vez, definida pela empresa no banco: ou todos os aparelhos gravam no Supabase, ou cada um no
+// próprio localStorage (modo anterior). O app nunca grava nos dois.
+let store, sincronia = null;
+if (acesso.fonte === 'supabase') {
+  sincronia = criarSincronia({ elApp, redesenhar: () => router.desenhar() });
+  store = criarStoreRemota({ api: criarApi(acesso.org.id), nomeEmpresa: acesso.org.nome, ...sincronia });
+  for (;;) {
+    telaCarregando(elApp, 'Carregando os dados da empresa…');
+    const r = await store.carregar();
+    if (r.status === 'ok') break;
+    if (await telaErroAcesso(elApp, r.erro) === 'sair') { await sair(); location.reload(); await new Promise(() => {}); }
+  }
+  document.body.classList.remove('modo-auth');
+} else {
+  store = criarStore(backend);
+  store.carregar();
+}
 
 function aplicarTema(t) {
   const h = document.documentElement;
@@ -64,6 +85,7 @@ const router = iniciarRouter({
     { id: 'fornecedores', titulo: 'Fornecedores', nav: false, grupo: 'mais', render: tela(fornecedores) },
     { id: 'relatorios', titulo: 'Relatórios', nav: false, grupo: 'mais', render: tela(relatorios) },
     { id: 'config', titulo: 'Configurações', nav: false, grupo: 'mais', render: tela(configuracoes) },
+    { id: 'migracao', titulo: 'Migração', nav: false, grupo: 'mais', render: tela(migracao) },
     { id: 'conta', titulo: 'Minha conta', nav: false, grupo: 'mais', render: conta },
     { id: 'usuarios', titulo: 'Usuários', nav: false, grupo: 'mais', render: usuarios },
   ],
@@ -73,10 +95,12 @@ const router = iniciarRouter({
 });
 
 vigiarAcesso(acesso, { aviso: (t) => toast(t, 'erro') });
+if (sincronia) sincronia.iniciar(store);
+else if (acesso.bancoPronto) vigiarFonteLocal(acesso.org.id);
 
 // Mede a capacidade real do localStorage deste navegador (varia entre navegadores) depois da primeira tela.
 // O resultado alimenta o aviso preventivo e o bloqueio de gravações sem margem segura.
-if (backendReal && store.capacidadeDesatualizada()) {
+if (!sincronia && backendReal && store.capacidadeDesatualizada()) {
   setTimeout(() => {
     try {
       const antes = store.capacidade().nivel;

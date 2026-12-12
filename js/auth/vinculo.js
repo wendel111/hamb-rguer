@@ -1,4 +1,4 @@
-// Os dados operacionais (vendas, estoque, financeiro) ainda ficam no localStorage deste aparelho.
+// No modo local, os dados operacionais (vendas, estoque, financeiro) ficam no localStorage deste aparelho.
 // Para não misturar empresas no mesmo navegador, o aparelho guarda a qual organização os dados locais pertencem.
 // Isto é uma TRAVA de interface (nunca concede permissão): o papel e a organização vêm do banco.
 // Nada é apagado: se os dados forem de outra empresa, o acesso a eles é recusado e eles continuam intactos.

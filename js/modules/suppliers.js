@@ -29,9 +29,9 @@ export function fornecedores(ctx, el) {
   el.querySelector('#novo').addEventListener('click', () => { form = form === 'novo' ? null : 'novo'; fornecedores(ctx, el); });
   el.querySelector('#arq').addEventListener('change', (e) => { mostrarArq = e.target.checked; fornecedores(ctx, el); });
   el.querySelectorAll('[data-ed]').forEach((b) => b.addEventListener('click', () => { form = b.dataset.ed; fornecedores(ctx, el); }));
-  el.querySelectorAll('[data-ar]').forEach((b) => b.addEventListener('click', () => {
+  el.querySelectorAll('[data-ar]').forEach((b) => b.addEventListener('click', async () => {
     const f = d.fornecedores.find((x) => x.id === b.dataset.ar);
-    const r = ctx.store.atualizar((x) => definirFornecedorAtivo(x, f.id, !f.ativo), `${f.ativo ? 'Arquivou' : 'Reativou'} o fornecedor ${f.nome}`);
+    const r = await ctx.store.atualizar((x) => definirFornecedorAtivo(x, f.id, !f.ativo), `${f.ativo ? 'Arquivou' : 'Reativou'} o fornecedor ${f.nome}`);
     if (!r.ok) return toast(r.erro, 'erro');
     toast(f.ativo ? 'Fornecedor arquivado. As compras antigas continuam no histórico.' : 'Fornecedor reativado.');
     fornecedores(ctx, el);
@@ -54,13 +54,13 @@ function desenharForm(ctx, box, el, f) {
     <label for="s-obs">Observações</label><textarea id="s-obs" rows="2">${esc(f?.observacoes || '')}</textarea>
     <button id="s-ok">${novo ? 'Cadastrar fornecedor' : 'Salvar alterações'}</button><button class="sec" id="s-x">Cancelar</button></section>`;
   box.querySelector('#s-x').addEventListener('click', () => { form = null; fornecedores(ctx, el); });
-  box.querySelector('#s-ok').addEventListener('click', () => {
+  box.querySelector('#s-ok').addEventListener('click', async () => {
     const dados = {
       nome: box.querySelector('#s-nome').value, contato: box.querySelector('#s-contato').value,
       telefone: box.querySelector('#s-tel').value, email: box.querySelector('#s-email').value,
       cnpj: box.querySelector('#s-cnpj').value, observacoes: box.querySelector('#s-obs').value,
     };
-    const r = ctx.store.atualizar((x) => (novo ? criarFornecedor(x, dados) : editarFornecedor(x, f.id, dados)), `${novo ? 'Cadastrou' : 'Editou'} o fornecedor ${dados.nome.trim()}`);
+    const r = await ctx.store.atualizar((x) => (novo ? criarFornecedor(x, dados) : editarFornecedor(x, f.id, dados)), `${novo ? 'Cadastrou' : 'Editou'} o fornecedor ${dados.nome.trim()}`);
     if (!r.ok) return toast(r.erro, 'erro');
     toast(novo ? 'Fornecedor cadastrado.' : 'Fornecedor atualizado.');
     form = null; fornecedores(ctx, el);

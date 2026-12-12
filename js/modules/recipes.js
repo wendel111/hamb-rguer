@@ -54,9 +54,9 @@ function viewFichas(ctx, box, refresh, irPara) {
 
   box.querySelector('#nova').addEventListener('click', () => { form = form === 'novo' ? null : 'novo'; itensState = []; refresh(); });
   box.querySelectorAll('[data-ed]').forEach((b) => b.addEventListener('click', () => { form = b.dataset.ed; itensState = []; refresh(); }));
-  box.querySelectorAll('[data-ar]').forEach((b) => b.addEventListener('click', () => {
+  box.querySelectorAll('[data-ar]').forEach((b) => b.addEventListener('click', async () => {
     const f = d.fichas.find((x) => x.id === b.dataset.ar);
-    const r = ctx.store.atualizar((x) => definirFichaAtiva(x, f.id, !f.ativo), `${f.ativo ? 'Arquivou' : 'Reativou'} a ficha ${f.nome}`);
+    const r = await ctx.store.atualizar((x) => definirFichaAtiva(x, f.id, !f.ativo), `${f.ativo ? 'Arquivou' : 'Reativou'} a ficha ${f.nome}`);
     if (!r.ok) return toast(r.erro, 'erro');
     toast(f.ativo ? 'Ficha arquivada. As vendas antigas não mudam.' : 'Ficha reativada.');
     refresh();
@@ -184,7 +184,7 @@ function desenharForm(ctx, el, refresh, d, ficha) {
   atualizarTipo();
   renderItens();
 
-  q('#f-ok').addEventListener('click', () => {
+  q('#f-ok').addEventListener('click', async () => {
     const t = tipo();
     const rendimento = parseNum(t === 'produto' ? q('#f-rend').value : q('#f-rq').value);
     if (!(rendimento > 0)) return toast('Informe o rendimento (maior que zero).', 'erro');
@@ -197,7 +197,7 @@ function desenharForm(ctx, el, refresh, d, ficha) {
     };
     if (!f.itens.length) return toast('Inclua pelo menos um insumo na ficha.', 'erro');
     if (f.itens.some((i) => !(i.quantidade > 0))) return toast('Confira as quantidades dos insumos.', 'erro');
-    const r = ctx.store.atualizar((x) => (novo ? criarFicha(x, f) : editarFicha(x, ficha.id, f)), `${novo ? 'Criou' : 'Editou'} a ficha ${f.nome.trim()}`);
+    const r = await ctx.store.atualizar((x) => (novo ? criarFicha(x, f) : editarFicha(x, ficha.id, f)), `${novo ? 'Criou' : 'Editou'} a ficha ${f.nome.trim()}`);
     if (!r.ok) return toast(r.erro, 'erro');
     toast(novo ? 'Ficha criada.' : 'Ficha atualizada.');
     form = null; itensState = []; refresh();

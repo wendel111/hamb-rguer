@@ -148,14 +148,14 @@ function viewNova(ctx, box, refresh) {
   box.querySelector('#v-padd')?.addEventListener('click', () => { salvarCampos(box); divididos.push({ forma: 'Dinheiro', valor: '' }); refresh(); });
   box.querySelector('#v-p1')?.addEventListener('click', () => { salvarCampos(box); pagamento = divididos[0]?.forma || 'Dinheiro'; divididos = null; refresh(); });
   box.querySelectorAll('[data-prm]').forEach((b) => b.addEventListener('click', () => { salvarCampos(box); divididos.splice(Number(b.dataset.prm), 1); refresh(); }));
-  box.querySelector('#v-ok').addEventListener('click', () => {
+  box.querySelector('#v-ok').addEventListener('click', async () => {
     salvarCampos(box);
     const lista = Object.entries(carrinho).map(([produtoId, quantidade]) => ({ produtoId, quantidade }));
     const n = parseNum(desconto);
     if (String(desconto).trim() && !Number.isFinite(n)) return toast('O desconto digitado não é um número válido.', 'erro');
     chaveVenda = chaveVenda || uid();
     let venda;
-    const r = ctx.store.atualizar((x) => { venda = criarVenda(x, {
+    const r = await ctx.store.atualizar((x) => { venda = criarVenda(x, {
       itens: lista, ...(descTipo === 'percentual' ? { descontoPercentual: n || 0 } : { desconto: n || 0 }),
       formaPagamento: divididos ? undefined : pagamento, pagamentos: montarPagamentos(null), observacao: obs,
       valorRecebido: !divididos && pagamento === 'Dinheiro' && String(recebido).trim() ? parseNum(recebido) : undefined,
@@ -256,29 +256,29 @@ function viewHistorico(ctx, box, refresh) {
     modoCancelamento = e.target.value;
     box.querySelector('#crb').style.display = modoCancelamento === 'reembolso' ? '' : 'none';
   });
-  box.querySelector('#cok')?.addEventListener('click', () => {
+  box.querySelector('#cok')?.addEventListener('click', async () => {
     motivoCancelamento = box.querySelector('#cm').value;
     modoCancelamento = box.querySelector('#cmodo').value;
     if (!modoCancelamento) return toast('Escolha o que aconteceu com o dinheiro.', 'erro');
     if (!motivoCancelamento.trim()) return toast('Informe o motivo do cancelamento.', 'erro');
     const opcoes = modoCancelamento === 'reembolso' ? { modo: 'reembolso', em: box.querySelector('#cdt').value, forma: box.querySelector('#cfm').value, chave: chaveReembolso } : { modo: 'anulacao' };
-    const r = ctx.store.atualizar((x) => cancelarVenda(x, cancelando, motivoCancelamento, opcoes), 'Venda cancelada');
+    const r = await ctx.store.atualizar((x) => cancelarVenda(x, cancelando, motivoCancelamento, opcoes), 'Venda cancelada');
     if (!r.ok) return toast(r.erro, 'erro');
     toast(modoCancelamento === 'reembolso' ? 'Venda cancelada. O estoque voltou e o reembolso saiu do caixa na data informada.' : 'Venda cancelada como registro por engano. O estoque voltou e o recebimento saiu do caixa.');
     limpar(); refresh();
   });
-  box.querySelector('#dok')?.addEventListener('click', () => {
+  box.querySelector('#dok')?.addEventListener('click', async () => {
     const valor = parseNum(box.querySelector('#dv').value);
     if (!(valor > 0)) return toast('Informe o valor devolvido (maior que zero).', 'erro');
     const dados = { valor, em: box.querySelector('#ddt').value, forma: box.querySelector('#dfm').value, motivo: box.querySelector('#dmo').value, chave: chaveReembolso };
-    const r = ctx.store.atualizar((x) => registrarReembolso(x, devolvendo, dados), 'Devolução de valor');
+    const r = await ctx.store.atualizar((x) => registrarReembolso(x, devolvendo, dados), 'Devolução de valor');
     if (!r.ok) return toast(r.erro, 'erro');
     toast(`Devolução de ${fmtMoeda(valor)} registrada.`);
     limpar(); refresh();
   });
-  box.querySelector('#erok')?.addEventListener('click', (e) => {
+  box.querySelector('#erok')?.addEventListener('click', async (e) => {
     const motivo = box.querySelector('#erm').value;
-    const r = ctx.store.atualizar((x) => estornarReembolso(x, e.target.dataset.v, estornandoReembolso, motivo), 'Estorno de reembolso');
+    const r = await ctx.store.atualizar((x) => estornarReembolso(x, e.target.dataset.v, estornandoReembolso, motivo), 'Estorno de reembolso');
     if (!r.ok) return toast(r.erro, 'erro');
     toast('Reembolso estornado. Ele continua no histórico.');
     limpar(); refresh();

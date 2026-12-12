@@ -27,9 +27,9 @@ export function viewProdutos(ctx, box, refresh) {
 
   box.querySelector('#novo').addEventListener('click', () => { form = form === 'novo' ? null : 'novo'; refresh(); });
   box.querySelectorAll('[data-ed]').forEach((b) => b.addEventListener('click', () => { form = b.dataset.ed; refresh(); }));
-  box.querySelectorAll('[data-ar]').forEach((b) => b.addEventListener('click', () => {
+  box.querySelectorAll('[data-ar]').forEach((b) => b.addEventListener('click', async () => {
     const p = d.produtos.find((x) => x.id === b.dataset.ar);
-    const r = ctx.store.atualizar((x) => definirProdutoAtivo(x, p.id, !p.ativo), `${p.ativo ? 'Arquivou' : 'Reativou'} o produto ${p.nome}`);
+    const r = await ctx.store.atualizar((x) => definirProdutoAtivo(x, p.id, !p.ativo), `${p.ativo ? 'Arquivou' : 'Reativou'} o produto ${p.nome}`);
     if (!r.ok) return toast(r.erro, 'erro');
     toast(p.ativo ? 'Produto arquivado.' : 'Produto reativado.');
     refresh();
@@ -73,14 +73,14 @@ function desenharForm(ctx, el, refresh, d, fichas, produto) {
   q('#p-preco').addEventListener('input', atualizarCusto);
   atualizarCusto();
   q('#p-x').addEventListener('click', () => { form = null; refresh(); });
-  q('#p-ok').addEventListener('click', () => {
+  q('#p-ok').addEventListener('click', async () => {
     const f = {
       nome: q('#p-nome').value, categoria: q('#p-cat').value, precoVenda: parseNum(q('#p-preco').value),
       fichaId: q('#p-ficha').value || null, custoManual: q('#p-custo').value.trim() ? parseNum(q('#p-custo').value) : 0,
     };
     if (!(f.precoVenda >= 0) || Number.isNaN(f.precoVenda)) return toast('Informe o preço de venda.', 'erro');
     if (Number.isNaN(f.custoManual)) return toast('Confira o custo informado.', 'erro');
-    const r = ctx.store.atualizar((x) => (novo ? criarProduto(x, f) : editarProduto(x, produto.id, f)), `${novo ? 'Criou' : 'Editou'} o produto ${f.nome.trim()}`);
+    const r = await ctx.store.atualizar((x) => (novo ? criarProduto(x, f) : editarProduto(x, produto.id, f)), `${novo ? 'Criou' : 'Editou'} o produto ${f.nome.trim()}`);
     if (!r.ok) return toast(r.erro, 'erro');
     toast(novo ? 'Produto criado.' : 'Produto atualizado.');
     form = null; refresh();

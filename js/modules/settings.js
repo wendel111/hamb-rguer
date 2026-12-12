@@ -4,8 +4,8 @@ import { diagnosticoRendimento } from '../calculations/diagnostics.js';
 export const APP_VERSAO = '1.0.0';
 const NOMES = { insumos: 'Insumos', fichas: 'Fichas técnicas', produtos: 'Produtos', producoes: 'Produções', movimentos: 'Movimentações', vendas: 'Vendas', fornecedores: 'Fornecedores', financeiro: 'Lançamentos financeiros' };
 
-export function fazerBackup(ctx) {
-  const m = ctx.store.marcarBackup();
+export async function fazerBackup(ctx) {
+  const m = await ctx.store.marcarBackup();
   if (!m.ok) toast('Atenção: ' + m.erro, 'erro');
   baixarArquivo(`wburger-backup-${new Date().toISOString().slice(0, 10)}.json`, ctx.store.exportar());
   if (m.ok) toast('Backup baixado. Guarde o arquivo em um lugar seguro.');
@@ -90,6 +90,7 @@ export function configuracoes(ctx, el) {
   const textoCap = cap.limite
     ? `${fmtNum(cap.uso)} de ${cap.minimo ? 'pelo menos ' : ''}${fmtNum(cap.limite)} caracteres (${pct}%). Capacidade ${cap.fonte === 'medido' ? `medida neste navegador em ${fmtData(cap.em)}` : 'estimada após uma falha de gravação'}. Aviso a partir de 70%; acima de 90% o app para de gravar para proteger os dados.`
     : `${fmtBytes(dg.total)} usados. A capacidade deste navegador ainda não foi medida (isso acontece automaticamente ao abrir o app).`;
+  const remoto = ctx.store.modo === 'supabase';
   const diag = diagnosticoRendimento(d);
   const log = d.log.slice(-20).reverse();
   el.innerHTML = `<h1>Configurações</h1>
@@ -100,9 +101,12 @@ export function configuracoes(ctx, el) {
     <section class="card"><h2>Aparência</h2><label for="tema">Tema</label>
       <select id="tema"><option value="auto">Automático (segue o celular)</option><option value="claro">Claro</option><option value="escuro">Escuro</option></select></section>
     <section class="card"><h2>Backup</h2>
-      <p class="mut">Último backup: ${fmtData(d.settings.ultimoBackup)}. Limpar os dados do navegador apaga as informações guardadas neste aparelho. Não existe sincronização entre aparelhos.</p>
+      <p class="mut">Último backup: ${fmtData(d.settings.ultimoBackup)}. ${remoto ? 'Os dados ficam no Supabase; o arquivo é uma cópia extra, no mesmo formato de sempre.' : 'Limpar os dados do navegador apaga as informações guardadas neste aparelho. Neste modo não existe sincronização entre aparelhos.'}</p>
       <button id="bk">Exportar backup completo (JSON)</button></section>
-    <section class="card"><h2>Restaurar backup</h2><div id="rest"></div></section>
+    <section class="card"><h2>Onde os dados são gravados</h2>
+      <p>${remoto ? '<b>Supabase</b>: os mesmos dados em todos os aparelhos da empresa.' : '<b>Neste aparelho</b> (localStorage). Outros aparelhos não veem estes dados.'}</p>
+      <button class="sec" id="ir-mig">${remoto ? 'Ver migração e retorno' : 'Migrar para o Supabase'}</button></section>
+    ${remoto ? '' : `<section class="card"><h2>Restaurar backup</h2><div id="rest"></div></section>
     <section class="card"><h2>Armazenamento</h2>
       ${cap.nivel === 'alerta' || cap.nivel === 'critico' ? `<div class="card ${cap.nivel === 'critico' ? 'erro' : 'aviso'}"><b>${cap.nivel === 'critico' ? 'Sem espaço seguro: novas gravações estão bloqueadas.' : 'Armazenamento perto do limite.'}</b> Baixe um backup agora. Nenhuma venda ou movimentação é apagada para liberar espaço.</div>` : ''}
       <div class="barra"><i style="width:${pct}%"></i></div>
@@ -110,7 +114,7 @@ export function configuracoes(ctx, el) {
       <button class="sec" id="medir">Medir capacidade agora</button>
       <table>${dg.chaves.map((c) => `<tr><td>${esc(c.chave)}</td><td>${fmtBytes(c.bytes)}</td></tr>`).join('')}</table>
       <p class="mut">Cópias de segurança: ${dg.copiasRestauracao} antes de restaurar, ${dg.copiasMigracao} antes de atualizar, ${dg.copiasCorrompidas} de dados com problema.</p>
-      <p class="mut" id="pers">Proteção contra limpeza automática: verificando…</p></section>
+      <p class="mut" id="pers">Proteção contra limpeza automática: verificando…</p></section>`}
     <section class="card"><h2>Diagnóstico de rendimento das fichas</h2>
       <p class="mut">Versões anteriores baixavam a receita inteira da ficha a cada unidade vendida, ignorando o rendimento. Este diagnóstico só lê os dados: nenhum ajuste é feito automaticamente.</p>
       ${diag.vendas.length ? `<p><b>${diag.vendas.length} venda${diag.vendas.length === 1 ? '' : 's'} antiga${diag.vendas.length === 1 ? '' : 's'}</b> ${diag.vendas.length === 1 ? 'baixou' : 'baixaram'} estoque a mais (${diag.totalMovimentos} ${diag.totalMovimentos === 1 ? 'movimentação' : 'movimentações'}), de ${fmtDia(diag.periodo.de)} a ${fmtDia(diag.periodo.ate)}. Valor estimado baixado a mais: <b>${fmtMoeda(diag.valorTotalExcesso)}</b>.</p>
@@ -125,27 +129,28 @@ export function configuracoes(ctx, el) {
     <section class="card"><h2>Histórico de alterações</h2>
       ${log.length ? `<table>${log.map((l) => `<tr><td>${esc(l.descricao)}</td><td>${fmtData(l.em)}</td></tr>`).join('')}</table>` : '<p class="mut">Nenhuma alteração relevante registrada ainda.</p>'}</section>`;
   el.querySelector('#tema').value = d.settings.tema;
-  el.querySelector('#tema').addEventListener('change', (e) => {
-    const r = ctx.store.atualizar((x) => { x.settings.tema = e.target.value; }, 'Tema alterado para ' + e.target.value);
+  el.querySelector('#tema').addEventListener('change', async (e) => {
+    const r = await ctx.store.atualizar((x) => { x.settings.tema = e.target.value; }, 'Tema alterado para ' + e.target.value);
     if (!r.ok) { toast(r.erro, 'erro'); return; }
     ctx.aplicarTema(e.target.value);
   });
-  el.querySelector('#sn').addEventListener('click', () => {
+  el.querySelector('#sn').addEventListener('click', async () => {
     const nome = el.querySelector('#nome').value.trim();
     if (!nome) { toast('Digite o nome da hamburgueria.', 'erro'); return; }
-    const r = ctx.store.atualizar((x) => { x.settings.nome = nome; }, 'Nome alterado para ' + nome);
+    const r = await ctx.store.atualizar((x) => { x.settings.nome = nome; }, 'Nome alterado para ' + nome);
     if (!r.ok) { toast(r.erro, 'erro'); return; }
     toast('Nome salvo.');
   });
-  el.querySelector('#sm').addEventListener('click', () => {
+  el.querySelector('#sm').addEventListener('click', async () => {
     const meta = parseNum(el.querySelector('#meta').value);
     if (!(meta >= 0 && meta <= 100)) { toast('A meta de CMV deve ficar entre 0 e 100.', 'erro'); return; }
-    const r = ctx.store.atualizar((x) => { x.settings.metaCMV = meta; }, 'Meta de CMV alterada para ' + meta + '%');
+    const r = await ctx.store.atualizar((x) => { x.settings.metaCMV = meta; }, 'Meta de CMV alterada para ' + meta + '%');
     if (!r.ok) { toast(r.erro, 'erro'); return; }
     toast('Meta de CMV salva.');
   });
-  el.querySelector('#bk').addEventListener('click', () => { fazerBackup(ctx); ctx.rerender(); });
-  el.querySelector('#medir').addEventListener('click', () => {
+  el.querySelector('#bk').addEventListener('click', async () => { await fazerBackup(ctx); ctx.rerender(); });
+  el.querySelector('#ir-mig').addEventListener('click', () => { location.hash = '#/migracao'; });
+  el.querySelector('#medir')?.addEventListener('click', () => {
     try { ctx.store.medirCapacidade(); toast('Capacidade medida.'); } catch (e) { toast('Não foi possível medir: ' + e.message, 'erro'); }
     ctx.rerender();
   });
@@ -156,7 +161,7 @@ export function configuracoes(ctx, el) {
     }
     baixarCSV('wburger-diagnostico-rendimento.csv', linhas);
   });
-  secaoRestaurar(ctx, el.querySelector('#rest'), () => ctx.rerender());
+  if (!remoto) secaoRestaurar(ctx, el.querySelector('#rest'), () => ctx.rerender());
   (navigator.storage?.persisted?.() ?? Promise.resolve(null)).then((p) => {
     const t = el.querySelector('#pers');
     if (t) t.textContent = 'Proteção contra limpeza automática: ' + (p === null ? 'não disponível neste navegador.' : p ? 'ativa.' : 'não concedida pelo navegador. Faça backups com frequência.');

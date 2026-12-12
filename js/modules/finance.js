@@ -122,21 +122,21 @@ function viewContas(ctx, box, refresh) {
 
   box.querySelectorAll('[data-pg]').forEach((b) => b.addEventListener('click', () => { pagando = b.dataset.pg; estornandoPg = null; refresh(); }));
   box.querySelector('#pg-x')?.addEventListener('click', () => { pagando = null; refresh(); });
-  box.querySelector('#pg-ok')?.addEventListener('click', () => {
+  box.querySelector('#pg-ok')?.addEventListener('click', async () => {
     const valor = parseNum(box.querySelector('#pg-v').value);
     if (!(valor > 0)) return toast('Informe um valor maior que zero.', 'erro');
     const l = d.financeiro.find((x) => x.id === pagando);
-    const r = ctx.store.atualizar((x) => registrarPagamento(x, pagando, { valor, em: box.querySelector('#pg-d').value, forma: box.querySelector('#pg-f').value }), `Pagamento registrado: ${l.descricao}`);
+    const r = await ctx.store.atualizar((x) => registrarPagamento(x, pagando, { valor, em: box.querySelector('#pg-d').value, forma: box.querySelector('#pg-f').value }), `Pagamento registrado: ${l.descricao}`);
     if (!r.ok) return toast(r.erro, 'erro');
     toast('Pagamento registrado.');
     pagando = null; refresh();
   });
   box.querySelectorAll('[data-epg]').forEach((b) => b.addEventListener('click', () => { const [l, p] = b.dataset.epg.split('|'); estornandoPg = { l, p }; pagando = null; refresh(); }));
   box.querySelector('#ep-x')?.addEventListener('click', () => { estornandoPg = null; refresh(); });
-  box.querySelector('#ep-ok')?.addEventListener('click', () => {
+  box.querySelector('#ep-ok')?.addEventListener('click', async () => {
     const m = box.querySelector('#ep-m').value;
     if (!m.trim()) return toast('Informe o motivo do estorno.', 'erro');
-    const r = ctx.store.atualizar((x) => estornarPagamento(x, estornandoPg.l, estornandoPg.p, m), 'Pagamento estornado');
+    const r = await ctx.store.atualizar((x) => estornarPagamento(x, estornandoPg.l, estornandoPg.p, m), 'Pagamento estornado');
     if (!r.ok) return toast(r.erro, 'erro');
     toast('Pagamento estornado. Ele continua no histórico.');
     estornandoPg = null; refresh();
@@ -171,9 +171,9 @@ function viewLancamentos(ctx, box, el) {
   box.querySelector('#ft').addEventListener('change', (e) => { filtroTipo = e.target.value; viewLancamentos(ctx, box, el); });
   box.querySelector('#fs').addEventListener('change', (e) => { filtroStatus = e.target.value; viewLancamentos(ctx, box, el); });
 
-  box.querySelectorAll('[data-pg]').forEach((b) => b.addEventListener('click', () => {
+  box.querySelectorAll('[data-pg]').forEach((b) => b.addEventListener('click', async () => {
     const l = d.financeiro.find((x) => x.id === b.dataset.pg);
-    const r = ctx.store.atualizar((x) => marcarPago(x, l.id, !l.pago), `${l.pago ? 'Marcou como pendente' : 'Quitou'}: ${l.descricao}`);
+    const r = await ctx.store.atualizar((x) => marcarPago(x, l.id, !l.pago), `${l.pago ? 'Marcou como pendente' : 'Quitou'}: ${l.descricao}`);
     if (!r.ok) return toast(r.erro, 'erro');
     toast(l.pago ? 'Pagamentos estornados: o lançamento voltou a ficar pendente.' : 'Lançamento quitado com data de hoje.');
     viewLancamentos(ctx, box, el);
@@ -181,10 +181,10 @@ function viewLancamentos(ctx, box, el) {
   box.querySelectorAll('[data-ed]').forEach((b) => b.addEventListener('click', () => { form = b.dataset.ed; viewLancamentos(ctx, box, el); }));
   box.querySelectorAll('[data-cx]').forEach((b) => b.addEventListener('click', () => { cancelando = b.dataset.cx; motivo = ''; viewLancamentos(ctx, box, el); }));
   box.querySelector('#lx')?.addEventListener('click', () => { cancelando = null; viewLancamentos(ctx, box, el); });
-  box.querySelector('#lok')?.addEventListener('click', () => {
+  box.querySelector('#lok')?.addEventListener('click', async () => {
     motivo = box.querySelector('#lm').value;
     if (!motivo.trim()) return toast('Informe o motivo do cancelamento.', 'erro');
-    const r = ctx.store.atualizar((x) => cancelarLancamento(x, cancelando, motivo), 'Lançamento cancelado');
+    const r = await ctx.store.atualizar((x) => cancelarLancamento(x, cancelando, motivo), 'Lançamento cancelado');
     if (!r.ok) return toast(r.erro, 'erro');
     toast('Lançamento cancelado. Ele continua no histórico.');
     cancelando = null; motivo = ''; viewLancamentos(ctx, box, el);
@@ -239,7 +239,7 @@ function desenharForm(ctx, box, el, d, l) {
   q('#l-pago').addEventListener('change', mostrarData);
   atualizarCats(); mostrarData();
   q('#l-x').addEventListener('click', () => { form = null; viewLancamentos(ctx, box.parentElement, el); });
-  q('#l-ok').addEventListener('click', () => {
+  q('#l-ok').addEventListener('click', async () => {
     const dados = {
       tipo: q('#l-tipo').value, categoria: q('#l-cat').value, descricao: q('#l-desc').value,
       valor: parseNum(q('#l-valor').value), em: q('#l-em').value, vencimento: q('#l-venc').value || null,
@@ -247,7 +247,7 @@ function desenharForm(ctx, box, el, d, l) {
       formaPagamento: q('#l-forma').value || null, fornecedorId: q('#l-forn').value || null,
     };
     if (!(dados.valor > 0)) return toast('Informe um valor maior que zero.', 'erro');
-    const r = ctx.store.atualizar((x) => (novo ? criarLancamento(x, dados) : editarLancamento(x, l.id, dados)), `${novo ? 'Criou' : 'Editou'} o lançamento ${dados.descricao.trim()}`);
+    const r = await ctx.store.atualizar((x) => (novo ? criarLancamento(x, dados) : editarLancamento(x, l.id, dados)), `${novo ? 'Criou' : 'Editou'} o lançamento ${dados.descricao.trim()}`);
     if (!r.ok) return toast(r.erro, 'erro');
     toast(novo ? 'Lançamento salvo.' : 'Lançamento atualizado.');
     form = null; viewLancamentos(ctx, box.parentElement, el);

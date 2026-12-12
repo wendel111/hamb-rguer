@@ -53,7 +53,7 @@ export function inicio(ctx, el) {
     <section class="card ${precisa ? 'aviso' : ''}">
       <h2>Backup</h2>
       <p>${d.settings.ultimoBackup ? `Último backup: ${fmtData(d.settings.ultimoBackup)}${dias > 0 ? ` (há ${dias} dia${dias > 1 ? 's' : ''})` : ' (hoje)'}.` : 'Você ainda não fez nenhum backup.'}</p>
-      <p class="mut">Seus dados ficam só neste aparelho. Limpar os dados do navegador apaga tudo. Guarde o arquivo de backup fora do celular.</p>
+      <p class="mut">${ctx.store.modo === 'supabase' ? 'Os dados ficam no Supabase e aparecem em todos os aparelhos da empresa. O arquivo de backup é uma cópia extra: guarde fora do celular.' : 'Seus dados ficam só neste aparelho. Limpar os dados do navegador apaga tudo. Guarde o arquivo de backup fora do celular.'}</p>
       <button id="bk">Baixar backup agora</button>
     </section>
 
@@ -114,7 +114,7 @@ export function inicio(ctx, el) {
     </section>`;
 
   el.querySelector('#d-per').addEventListener('change', (e) => { periodo = e.target.value; inicio(ctx, el); });
-  el.querySelector('#bk').addEventListener('click', () => { fazerBackup(ctx); ctx.rerender(); });
+  el.querySelector('#bk').addEventListener('click', async () => { await fazerBackup(ctx); ctx.rerender(); });
   el.querySelectorAll('[data-ir]').forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.aba) definirAbaEstoque(b.dataset.aba);
     if (b.dataset.fin) definirAbaFinanceiro(b.dataset.fin);

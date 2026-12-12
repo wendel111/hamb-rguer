@@ -52,3 +52,17 @@ table td:last-child{white-space:nowrap}
   .card{break-inside:avoid;border-color:#bbb}
   nav,#toasts{display:none!important}
 }
+
+/* Gravação e sincronização com o Supabase */
+.faixa-sinc{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(88px + env(safe-area-inset-bottom,0px));width:max-content;max-width:calc(100% - 24px);background:var(--navy);color:#fff;border-radius:14px;padding:10px 14px;display:flex;align-items:center;gap:10px;box-shadow:0 8px 24px rgba(0,0,0,.3);z-index:8;font-size:15px}
+.faixa-sinc[hidden]{display:none}
+.faixa-sinc button{width:auto;margin:0;white-space:nowrap}
+body.gravando #app{opacity:.6;transition:opacity .15s .3s}
+body.gravando{cursor:progress}
+.passo{display:flex;gap:10px;align-items:baseline}
+.passo > b:first-child{flex:none;width:26px;height:26px;border-radius:50%;background:var(--gold);color:#0b1f4d;display:inline-flex;align-items:center;justify-content:center;font-size:14px}
+.passo.feito > b:first-child{background:var(--ok);color:#fff}
+.rolagem{overflow-x:auto}
+.rolagem table{font-size:13px}
+.rolagem td,.rolagem th{padding:6px 4px;text-align:right;word-break:normal;white-space:nowrap}
+.rolagem td:first-child,.rolagem th:first-child{text-align:left;padding-left:0;white-space:normal}

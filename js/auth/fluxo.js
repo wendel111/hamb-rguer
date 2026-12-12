@@ -4,6 +4,7 @@ import { carregarConfig } from './config.js';
 import { criarCliente } from './cliente.js';
 import * as S from './servico.js';
 import * as T from './telas.js';
+import { lerFonte } from '../dados/api.js';
 import { lerVinculo, gravarVinculo, temDadosLocais, decidirVinculo } from './vinculo.js';
 
 const CHAVE_PREFERIDA = 'wburger-org-preferida'; // só preferência entre empresas JÁ verificadas no banco
@@ -56,8 +57,19 @@ export async function exigirAcesso({ el, storage }) {
       storage.setItem(CHAVE_PREFERIDA, escolhida.orgId);
     }
 
+    // Onde a empresa grava os dados: decidido no banco. Sem resposta, o app não abre (abrir no modo local
+    // com a empresa já operando no Supabase criaria dois históricos diferentes).
+    let fonte;
+    try { fonte = await lerFonte(escolhida.orgId); }
+    catch (e) {
+      const r = await T.telaErroAcesso(el, e.message);
+      if (r === 'sair') await S.sair();
+      continue;
+    }
+
+    // O vínculo protege os dados LOCAIS deste aparelho; com a empresa no Supabase eles não são abertos.
     const vinculo = lerVinculo(storage);
-    const decisao = decidirVinculo({ vinculo, orgId: escolhida.orgId, papel: escolhida.papel, haDados: temDadosLocais(storage) });
+    const decisao = fonte.fonte === 'supabase' ? 'ok' : decidirVinculo({ vinculo, orgId: escolhida.orgId, papel: escolhida.papel, haDados: temDadosLocais(storage) });
     if (decisao === 'vincular_automatico') gravarVinculo(storage, { orgId: escolhida.orgId, orgNome: escolhida.orgNome, usuarioId: ctx.usuario.id });
     else if (decisao !== 'ok') {
       const usar = await T.telaVinculo(el, decisao, { org: escolhida, vinculo });
@@ -66,7 +78,7 @@ export async function exigirAcesso({ el, storage }) {
     }
 
     document.body.classList.remove('modo-auth');
-    return { usuario: ctx.usuario, perfil: ctx.perfil, org: { id: escolhida.orgId, nome: escolhida.orgNome }, papel: escolhida.papel, multiplas: ctx.ativos.length > 1 };
+    return { usuario: ctx.usuario, perfil: ctx.perfil, org: { id: escolhida.orgId, nome: escolhida.orgNome }, papel: escolhida.papel, multiplas: ctx.ativos.length > 1, fonte: fonte.fonte, bancoPronto: fonte.disponivel };
   }
 }
 

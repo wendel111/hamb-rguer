@@ -3,7 +3,7 @@
 Sistema completo para uma hamburgueria artesanal. Roda no navegador.
 
 - **Login e usuários ficam no Supabase** (e-mail e senha, papéis Proprietário, Gerente, Estoque e Caixa, uma empresa por conta). É preciso internet para entrar. Veja [SUPABASE.md](SUPABASE.md) para configurar.
-- **Os dados de operação (vendas, estoque, cardápio, financeiro) continuam no `localStorage` do próprio aparelho.** Eles ainda **não** são enviados ao Supabase e **não há sincronização entre celulares e computadores**.
+- **Os dados de operação (vendas, estoque, cardápio, financeiro) têm dois modos**, escolhidos pela empresa: *local* (no `localStorage` de cada aparelho, sem sincronização) ou *Supabase* (os mesmos dados em todos os aparelhos). A empresa começa no modo local; a passagem é feita pelo proprietário em **Mais → Migração para o Supabase**. Veja [MIGRACAO-SUPABASE.md](MIGRACAO-SUPABASE.md).
 
 O sistema **não vem com dados de exemplo**. Tudo o que aparece nas telas foi cadastrado pelo usuário.
 
@@ -89,7 +89,7 @@ Depois abra o endereço no celular e use **“Adicionar à tela inicial”**. A 
 
 ## Backup e segurança dos dados
 
-- Os dados ficam **somente neste aparelho e neste endereço**. Limpar os dados do navegador apaga o app.
+- No **modo local**, os dados ficam somente neste aparelho e neste endereço: limpar os dados do navegador apaga o app. No **modo Supabase**, ficam no banco da empresa; o backup em arquivo continua disponível como cópia extra, e a restauração de arquivo fica desligada.
 - **Baixe um backup toda semana** em Configurações e guarde o arquivo fora do celular (e-mail, nuvem ou pendrive).
 - O backup é um arquivo JSON com todos os cadastros, movimentações, vendas e lançamentos.
 - Ao restaurar, o sistema valida o arquivo, mostra uma prévia com as quantidades, exige um segundo toque de confirmação e guarda automaticamente uma cópia dos dados atuais antes de substituir. Também é possível baixar um backup dos dados atuais antes da restauração.
@@ -117,9 +117,10 @@ Precisa do **Node.js 20 ou mais novo**. Os testes cobrem:
 - lançamentos financeiros, filtros por período, pendências e cancelamento;
 - DRE gerencial, fluxo de caixa, compras a pagar, pagamentos parciais, rateio de desconto, pagamento dividido, precisão em centavos e preservação de dados antigos (Fase P1);
 - perdas como despesa operacional, cancelamento com reembolso, devolução parcial e casos extremos do custo médio (revisão da P1);
-- autenticação no navegador: recusa da chave service_role, permissões por papel, vínculo dos dados locais à empresa, mensagens de erro em português e validação dos campos.
+- autenticação no navegador: recusa da chave service_role, permissões por papel, vínculo dos dados locais à empresa, mensagens de erro em português e validação dos campos;
+- dados no Supabase: tradução dos registros sem perda, dois aparelhos, quedas de conexão, importação, conciliação e retorno ao modo local (com um simulador do banco).
 
-A segurança do banco (RLS) é testada no próprio Supabase com `supabase/tests/rls_teste.sql` (veja [SUPABASE.md](SUPABASE.md)).
+A segurança do banco (RLS) é testada no próprio Supabase com `supabase/tests/rls_teste.sql` (veja [SUPABASE.md](SUPABASE.md)) e `supabase/tests/dados_teste.sql` (veja [MIGRACAO-SUPABASE.md](MIGRACAO-SUPABASE.md)).
 
 > O test runner do Node não é necessário para usar o app. Ele serve para garantir que as contas continuam corretas depois de mudanças no código.
 
@@ -154,7 +155,13 @@ js/
     vinculo.js        a que empresa pertencem os dados deste aparelho
     telas.js          telas de login, cadastro, recuperação e primeiro acesso
     fluxo.js          portão de entrada e vigilância da sessão
-  storage.js          localStorage, validação, migração, backup
+  storage.js          modo local: localStorage, validação, migração, backup
+  dados/
+    mapa.js           tradução registro do app ↔ linha do banco
+    api.js            chamadas ao banco (RPC) e modo da empresa
+    store-remota.js   modo Supabase: mesma interface da store local
+    sincronia.js      aviso de gravação, novidades de outros aparelhos, troca de modo
+    importador.js     backup, análise, importação e conciliação
   utils.js            formatação, datas, CSV, toasts
   ui.js               componentes pequenos de interface
   calculations/
@@ -181,6 +188,8 @@ js/
     more.js
     settings.js
     account.js        minha conta e gestão de usuários (proprietário)
+    migration.js      migração para o Supabase e retorno (proprietário)
+supabase/             migrations e testes do banco
 tests/
 assets/icons/
 ```
@@ -191,10 +200,10 @@ Cada arquivo tem uma responsabilidade. Para adicionar uma tela, crie o módulo, 
 
 ## Decisões técnicas (e por que foram tomadas)
 
-- **Sem framework, sem backend, sem login.** O objetivo é ser fácil de publicar, abrir e manter. O navegador guarda tudo.
+- **Sem framework e sem etapa de build.** O objetivo é ser fácil de publicar, abrir e manter. O login e o banco são do Supabase.
 - **ES Modules.** O código é dividido em arquivos pequenos em vez de um único HTML gigante.
-- **Serviço central de armazenamento.** Nenhum módulo grava direto no `localStorage`. Tudo passa por `storage.js`, que valida, migra e trata erros.
-- **Chave versionada `wburger-data-v1`.** O campo `schemaVersion` dentro dos dados controla migrações. A versão atual do esquema é **2** (a versão 1 não tinha produção nem meta de CMV).
+- **Serviço central de armazenamento.** Nenhum módulo grava direto no `localStorage`. Tudo passa por `store.atualizar`: a local (`storage.js`) ou a do Supabase (`dados/store-remota.js`), com as mesmas contas.
+- **Chave versionada `wburger-data-v1`.** O campo `schemaVersion` dentro dos dados controla migrações. A versão atual do esquema é **3** (veja [REGRAS-FINANCEIRAS.md](REGRAS-FINANCEIRAS.md)).
 - **Arredondamento só na tela.** As contas usam os valores completos; a interface formata em reais, gramas e percentuais.
 - **Custo congelado na venda.** Cada item vendido guarda o custo unitário do momento, para o histórico não mudar quando o custo médio dos insumos mudar.
 - **Serviço Worker.** Guarda os arquivos do app para abrir offline. Ao alterar qualquer arquivo, aumente `VERSAO` em `sw.js` para o celular atualizar.
@@ -203,8 +212,8 @@ Cada arquivo tem uma responsabilidade. Para adicionar uma tela, crie o módulo, 
 
 ## Limitações desta versão
 
-- **Não há sincronização entre aparelhos.** Para usar em outro celular, restaure um backup.
-- **Os dados de operação ainda não estão no Supabase.** O login controla quem abre o app e o que cada papel vê, mas vendas, estoque e financeiro continuam no `localStorage` deste navegador. Quem tiver acesso ao aparelho e às ferramentas do navegador consegue ler esses dados sem login. A migração para o banco é uma etapa futura, com plano de conciliação próprio.
+- **No modo local não há sincronização entre aparelhos**, e quem tiver acesso ao aparelho e às ferramentas do navegador consegue ler os dados sem login.
+- **No modo Supabase é preciso internet** para abrir o app e para gravar. As demais limitações estão em [MIGRACAO-SUPABASE.md](MIGRACAO-SUPABASE.md).
 - **Não há fotos de produtos nem impressão de cupom fiscal.** A impressão disponível é a do navegador (Relatórios → Imprimir/PDF).
 - **Não há integração com maquininha, nota fiscal ou estoque fiscal.**
 - **O limite de armazenamento depende do navegador** (normalmente perto de 5 MB). O sistema não guarda imagens, então os dados costumam ser leves.

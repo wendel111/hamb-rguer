@@ -179,6 +179,8 @@ A forma de pagar a compra define o que acontece no caixa:
 
 ## 8. Formato dos dados (versão 3)
 
+As mesmas regras valem com os dados no Supabase: o app calcula com as mesmas funções e o banco confere antes de gravar ([MIGRACAO-SUPABASE.md](MIGRACAO-SUPABASE.md)).
+
 A versão 3 só troca o número da versão. Nenhum registro antigo é reescrito, e antes da migração uma cópia é guardada (`wburger-premigracao-v2-…`).
 
 A troca de versão impede que uma aba com o código antigo grave por cima (proteção da P0).
