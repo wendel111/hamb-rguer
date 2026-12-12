@@ -1,0 +1,27 @@
+/* Telas de acesso (login, cadastro, recuperação, primeiro acesso). Usa as mesmas cores do app. */
+body.modo-auth{padding-bottom:24px}
+body.modo-auth #nav{display:none}
+.auth{min-height:calc(100dvh - 24px);display:flex;flex-direction:column;justify-content:center;padding:24px 0}
+.auth-marca{display:flex;align-items:center;gap:12px;justify-content:center;margin-bottom:8px}
+.auth-marca img{border-radius:14px;box-shadow:0 6px 18px rgba(11,31,77,.25)}
+.auth-marca b{display:block;font-family:Rockwell,"Roboto Slab","Rockwell Nova",Georgia,serif;font-size:26px;line-height:1.1}
+.auth-marca span{color:var(--mut);font-size:14px}
+.auth-card{padding:20px;border-top:6px solid var(--gold);box-shadow:0 10px 30px rgba(11,31,77,.12)}
+.auth-card h1{padding:4px 0 8px;font-size:24px}
+.auth-card h2{margin-top:16px}
+.auth-card form{margin:0}
+.auth-links{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:14px;font-size:15px}
+.auth-links a{color:var(--ink);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.auth-msg{border-radius:12px;padding:10px 12px;margin:8px 0;font-size:15px}
+.auth-msg.erro{background:var(--badbg);color:var(--ink);border:1px solid var(--bad)}
+.auth-msg.ok{background:var(--warn);color:var(--warnink);border:1px solid var(--gold)}
+.senha{display:flex;gap:6px;align-items:stretch}
+.senha input{flex:1;min-width:0}
+.senha .ver-senha{width:auto;margin:0;padding:0 12px;background:transparent;color:var(--ink);border:1px solid var(--line);font-size:14px}
+.acoes-auth{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.acoes-auth button{margin-top:12px}
+.auth-carregando{display:flex;align-items:center;gap:12px;justify-content:center;padding:18px 0}
+.giro{display:inline-block;width:18px;height:18px;border:3px solid currentColor;border-right-color:transparent;border-radius:50%;animation:giro .8s linear infinite;vertical-align:-3px}
+@keyframes giro{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.giro{animation-duration:2.4s}}
+code{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:0 4px;font-size:13px}

@@ -1,7 +1,9 @@
 # W Burger – Sistema de gestão
 
-Sistema completo para uma hamburgueria artesanal. Roda no navegador, sem servidor, sem cadastro e sem internet depois da primeira abertura.
-Os dados ficam no `localStorage` do próprio aparelho. **Não existe sincronização automática entre celulares e computadores.**
+Sistema completo para uma hamburgueria artesanal. Roda no navegador.
+
+- **Login e usuários ficam no Supabase** (e-mail e senha, papéis Proprietário, Gerente, Estoque e Caixa, uma empresa por conta). É preciso internet para entrar. Veja [SUPABASE.md](SUPABASE.md) para configurar.
+- **Os dados de operação (vendas, estoque, cardápio, financeiro) continuam no `localStorage` do próprio aparelho.** Eles ainda **não** são enviados ao Supabase e **não há sincronização entre celulares e computadores**.
 
 O sistema **não vem com dados de exemplo**. Tudo o que aparece nas telas foi cadastrado pelo usuário.
 
@@ -69,6 +71,8 @@ python3 -m http.server 8080
 
 Abra `http://localhost:8080`.
 
+Antes, configure o login (uma vez): copie `.env.example` para `.env`, preencha a URL e a chave **anon** do Supabase e rode `node scripts/gerar-config.mjs`. Sem isso o app mostra a tela “Login ainda não configurado”. Passo a passo em [SUPABASE.md](SUPABASE.md).
+
 Alternativa sem Python: use a extensão “Live Server” do VS Code ou qualquer servidor estático.
 
 ### No celular (recomendado)
@@ -112,7 +116,10 @@ Precisa do **Node.js 20 ou mais novo**. Os testes cobrem:
 - vendas, CMV, desconto, estoque insuficiente, cancelamento e financeiro vinculado;
 - lançamentos financeiros, filtros por período, pendências e cancelamento;
 - DRE gerencial, fluxo de caixa, compras a pagar, pagamentos parciais, rateio de desconto, pagamento dividido, precisão em centavos e preservação de dados antigos (Fase P1);
-- perdas como despesa operacional, cancelamento com reembolso, devolução parcial e casos extremos do custo médio (revisão da P1).
+- perdas como despesa operacional, cancelamento com reembolso, devolução parcial e casos extremos do custo médio (revisão da P1);
+- autenticação no navegador: recusa da chave service_role, permissões por papel, vínculo dos dados locais à empresa, mensagens de erro em português e validação dos campos.
+
+A segurança do banco (RLS) é testada no próprio Supabase com `supabase/tests/rls_teste.sql` (veja [SUPABASE.md](SUPABASE.md)).
 
 > O test runner do Node não é necessário para usar o app. Ele serve para garantir que as contas continuam corretas depois de mudanças no código.
 
@@ -125,12 +132,28 @@ index.html
 manifest.json
 sw.js
 README.md
+SUPABASE.md           como configurar o login no Supabase
+.env.example          modelo das variáveis (o .env real fica fora do Git)
+scripts/gerar-config.mjs   gera js/config.local.js a partir do .env
+supabase/
+  migrations/         tabelas, funções e políticas RLS
+  tests/rls_teste.sql verificações de segurança (rodam no SQL Editor)
+vendor/supabase/      SDK oficial supabase-js 2.120.0 (MIT), sem CDN
 css/
   styles.css          tema e layout base
   components.css      componentes das novas telas
 js/
-  app.js              inicialização e rotas
-  router.js           navegação por hash
+  app.js              inicialização (login antes de abrir os dados) e rotas
+  router.js           navegação por hash e bloqueio de rotas por papel
+  config.local.js     gerado do .env (fora do Git)
+  auth/
+    config.js         valida URL e chave (recusa service_role)
+    cliente.js        cliente do Supabase (único ponto de acesso)
+    servico.js        login, cadastro, senha, empresa, convites, erros em português
+    permissoes.js     o que cada papel vê
+    vinculo.js        a que empresa pertencem os dados deste aparelho
+    telas.js          telas de login, cadastro, recuperação e primeiro acesso
+    fluxo.js          portão de entrada e vigilância da sessão
   storage.js          localStorage, validação, migração, backup
   utils.js            formatação, datas, CSV, toasts
   ui.js               componentes pequenos de interface
@@ -157,6 +180,7 @@ js/
     reports.js
     more.js
     settings.js
+    account.js        minha conta e gestão de usuários (proprietário)
 tests/
 assets/icons/
 ```
@@ -180,7 +204,7 @@ Cada arquivo tem uma responsabilidade. Para adicionar uma tela, crie o módulo, 
 ## Limitações desta versão
 
 - **Não há sincronização entre aparelhos.** Para usar em outro celular, restaure um backup.
-- **Não há autenticação.** Quem tiver acesso ao aparelho e ao navegador vê os dados.
+- **Os dados de operação ainda não estão no Supabase.** O login controla quem abre o app e o que cada papel vê, mas vendas, estoque e financeiro continuam no `localStorage` deste navegador. Quem tiver acesso ao aparelho e às ferramentas do navegador consegue ler esses dados sem login. A migração para o banco é uma etapa futura, com plano de conciliação próprio.
 - **Não há fotos de produtos nem impressão de cupom fiscal.** A impressão disponível é a do navegador (Relatórios → Imprimir/PDF).
 - **Não há integração com maquininha, nota fiscal ou estoque fiscal.**
 - **O limite de armazenamento depende do navegador** (normalmente perto de 5 MB). O sistema não guarda imagens, então os dados costumam ser leves.

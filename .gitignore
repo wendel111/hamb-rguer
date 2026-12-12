@@ -1,3 +1,9 @@
 node_modules/
 *.zip
 .DS_Store
+# Credenciais locais (nunca versionar)
+.env
+.env.*
+!.env.example
+js/config.local.js
+supabase/.temp/

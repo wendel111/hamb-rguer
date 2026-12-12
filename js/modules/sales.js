@@ -185,6 +185,8 @@ function viewHistorico(ctx, box, refresh) {
   const d = ctx.store.obter();
   const resumo = resumoVendas(d.vendas, inicioDoMes(), hoje());
   const vendas = d.vendas.slice(-60).reverse();
+  // Cancelar, devolver e estornar reembolso: só owner e gerente (o caixa consulta o histórico).
+  const podeGerir = !ctx.pode || ctx.pode('vendas.cancelar');
   const formas = (sel) => FORMAS_PAGAMENTO.map((f) => `<option${f === sel ? ' selected' : ''}>${esc(f)}</option>`).join('');
 
   const blocoDinheiro = (v, lanc) => {
@@ -192,7 +194,7 @@ function viewHistorico(ctx, box, refresh) {
     const recebido = valorPago(lanc), devolvido = valorReembolsado(lanc);
     const linhas = reembolsosDe(lanc).map((r) => `<div class="mut${r.estornado ? '' : ' neg'}">Devolvido ${fmtDia(r.em)}: ${fmtMoeda(r.valor)} · ${esc(r.forma || '')} · ${esc(r.motivo || '')}${r.estornado ? ` <span class="badge cinza">estornado: ${esc(r.motivoEstorno || '')}</span>` : ''}
       ${!r.estornado && estornandoReembolso === r.id ? `<label for="erm">Motivo do estorno do reembolso</label><input id="erm"><button class="mini" id="erok" data-v="${v.id}">Confirmar estorno</button><button class="sec mini" id="erx">Voltar</button>` : ''}
-      ${!r.estornado && estornandoReembolso !== r.id ? `<button class="sec mini" data-er="${r.id}">Estornar reembolso</button>` : ''}</div>`).join('');
+      ${podeGerir && !r.estornado && estornandoReembolso !== r.id ? `<button class="sec mini" data-er="${r.id}">Estornar reembolso</button>` : ''}</div>`).join('');
     const tipo = v.cancelada ? (v.tipoCancelamento === 'reembolso' ? '<div class="mut">Cancelada com reembolso: a entrada continua no caixa e a devolução sai na data do reembolso.</div>'
       : '<div class="mut">Cancelada como registro por engano: o recebimento não conta no caixa.</div>') : '';
     return `${tipo}${devolvido > 0 ? `<div class="mut">Recebido ${fmtMoeda(recebido)} · devolvido ${fmtMoeda(devolvido)}</div>` : ''}${linhas}`;
@@ -228,7 +230,7 @@ function viewHistorico(ctx, box, refresh) {
     </div>
     <section class="card">${vendas.length ? vendas.map((v) => {
       const lanc = lancamentoDaVenda(d, v);
-      const podeDevolver = lanc && (!v.cancelada || v.tipoCancelamento === 'reembolso') && centavos(valorPago(lanc)) - centavos(valorReembolsado(lanc)) > 0;
+      const podeDevolver = podeGerir && lanc && (!v.cancelada || v.tipoCancelamento === 'reembolso') && centavos(valorPago(lanc)) - centavos(valorReembolsado(lanc)) > 0;
       return `<div class="item"><div><b>Venda #${v.numero}</b> ${v.cancelada ? '<span class="badge">cancelada</span>' : ''}${!v.cancelada && lanc && valorReembolsado(lanc) > 0 ? '<span class="badge">com devolução</span>' : ''}
       <div class="mut">${fmtData(v.em)} · ${pagamentosDaVenda(v).map((p) => `${esc(p.forma)} ${fmtMoeda(p.valor)}`).join(' + ') || esc(v.formaPagamento || '—')}${v.troco > 0 ? ` · troco ${fmtMoeda(v.troco)}` : ''}</div>
       ${v.desconto > 0 ? `<div class="mut">Subtotal ${fmtMoeda(v.subtotal)} · desconto ${fmtMoeda(v.desconto)}${v.descontoTipo === 'percentual' ? ` (${fmtPct(v.descontoPercentual)})` : ''}</div>` : ''}
@@ -239,7 +241,7 @@ function viewHistorico(ctx, box, refresh) {
       ${cancelando === v.id ? formCancelar(v, lanc) : ''}
       ${devolvendo === v.id && podeDevolver ? formDevolver(v, lanc) : ''}</div>
       <div class="dir"><b>${fmtMoeda(v.total)}</b><div class="mut">CMV ${fmtMoeda(v.custoTotal)}</div>
-      ${!v.cancelada && cancelando !== v.id && devolvendo !== v.id ? `<button class="sec mini" data-c="${v.id}">Cancelar venda</button>` : ''}
+      ${podeGerir && !v.cancelada && cancelando !== v.id && devolvendo !== v.id ? `<button class="sec mini" data-c="${v.id}">Cancelar venda</button>` : ''}
       ${podeDevolver && cancelando !== v.id && devolvendo !== v.id ? `<button class="sec mini" data-dv="${v.id}">Devolver valor</button>` : ''}</div></div>`;
     }).join('') : '<p class="mut">Nenhuma venda registrada ainda. Use a aba "Nova venda".</p>'}</section>`;
 
