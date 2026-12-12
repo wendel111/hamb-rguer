@@ -50,7 +50,7 @@ Menu **Authentication**:
    - **Site URL**: o endereço onde o app vai rodar (ex.: `http://localhost:8080` para testes, ou o endereço publicado).
    - **Redirect URLs**: adicione cada endereço em que o app vai abrir, terminando com `/**`. Exemplo: `http://localhost:8080/**`. Os links de confirmação e de recuperação de senha só funcionam para endereços desta lista.
 
-> **Limite de e-mails:** o serviço de e-mail embutido do Supabase envia poucos e-mails por hora e serve para testes. Para uso real, configure um SMTP próprio em **Authentication → Emails → SMTP Settings**.
+> **Limite de e-mails:** o serviço de e-mail embutido do Supabase serve só para testes: envia pouquíssimos e-mails por hora e **apenas para endereços de membros da sua conta Supabase**. Funcionários não recebem a confirmação por ele. Para uso real, configure um SMTP próprio em **Authentication → Emails → SMTP Settings**.
 
 ### 5. (Opcional, recomendado) Links que funcionam em qualquer aparelho
 Por padrão, o link do e-mail só funciona **no mesmo navegador** em que a pessoa se cadastrou ou pediu a nova senha (fluxo PKCE). Para abrir o link no celular depois de se cadastrar no computador, troque os modelos em **Authentication → Emails → Templates**:

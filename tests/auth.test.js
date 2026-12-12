@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { validarConfig } from '../js/auth/config.js';
 import { podeAcessar, pode, rotasDoPapel, papelValido, rotuloPapel } from '../js/auth/permissoes.js';
 import { decidirVinculo, temDadosLocais, lerVinculo, gravarVinculo, CHAVE_VINCULO } from '../js/auth/vinculo.js';
-import { traduzirErro, validarEmail, validarSenha } from '../js/auth/servico.js';
+import { traduzirErro, validarEmail, validarSenha, lerLink } from '../js/auth/servico.js';
 import { criarMemoria, CHAVE, dadosVazios } from '../js/storage.js';
 
 const jwt = (payload) => ['eyJhbGciOiJIUzI1NiJ9', Buffer.from(JSON.stringify(payload)).toString('base64url'), 'assinatura'].join('.');
@@ -107,6 +107,17 @@ test('erros do Supabase viram mensagens em português', () => {
   assert.match(traduzirErro({ message: 'new row violates row-level security policy' }), /permissão/);
   assert.equal(traduzirErro({ code: '42501', message: 'Só o proprietário convida usuários.' }), 'Só o proprietário convida usuários.');
   assert.match(traduzirErro({ code: 'over_email_send_rate_limit' }), /Aguarde/);
+});
+
+test('link de e-mail: erro depois do # ou do ? é reconhecido e nunca vira confirmação', () => {
+  const H = '#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired&sb=';
+  const a = lerLink('?fluxo=confirmado', H);
+  assert.match(a.erro, /expirou ou já foi usado/); assert.equal(a.temCodigo, false); assert.equal(a.hashDeErro, true);
+  assert.match(lerLink('?fluxo=redefinir&' + H.slice(1), '').erro, /expirou/);
+  const ok = lerLink('?fluxo=confirmado&code=abc', '#/inicio');
+  assert.equal(ok.erro, null); assert.equal(ok.temCodigo, true); assert.equal(ok.hashDeErro, false);
+  assert.equal(lerLink('?fluxo=confirmado', '').temCodigo, false, 'endereço digitado à mão não confirma nada');
+  assert.equal(lerLink('', '#/financeiro').erro, null, 'rota do app não é erro');
 });
 
 test('validação dos campos antes de chamar o servidor', () => {

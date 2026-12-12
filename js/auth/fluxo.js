@@ -15,14 +15,14 @@ export async function exigirAcesso({ el, storage }) {
   criarCliente(cfg);
 
   const link = await S.processarLinkDaUrl();
-  let aviso = link.fluxo === 'confirmado' && !link.erro ? 'E-mail confirmado. Agora é só entrar.' : null;
+  let aviso = link.confirmado ? 'E-mail confirmado. Agora é só entrar.' : null;
   let erro = link.erro;
 
   for (;;) {
     let sessao = null;
     try { sessao = await S.sessaoAtual(); } catch (e) { erro = e.message; }
 
-    if (sessao && link.fluxo === 'redefinir' && !link.redefinida) {
+    if (sessao && link.fluxo === 'redefinir' && !link.erro && !link.redefinida) {
       await T.telaRedefinir(el);
       link.redefinida = true;
       aviso = 'Senha alterada.';

@@ -14,6 +14,7 @@ const POR_CODIGO = {
   over_request_rate_limit: 'Muitas tentativas em pouco tempo. Aguarde um pouco e tente de novo.',
   otp_expired: 'O link expirou ou já foi usado. Peça um novo.',
   email_address_invalid: 'E-mail inválido.',
+  email_address_not_authorized: 'O serviço de e-mail de testes do Supabase não envia para este endereço. Configure um SMTP próprio (veja SUPABASE.md).',
   signup_disabled: 'O cadastro de novas contas está desativado neste sistema.',
   session_not_found: 'Sua sessão expirou. Entre de novo.',
   refresh_token_not_found: 'Sua sessão expirou. Entre de novo.',
@@ -103,20 +104,36 @@ export const aoMudarSessao = (cb) => obterCliente().auth.onAuthStateChange((even
 
 // Links de e-mail: ?token_hash=…&type=… (modelo de e-mail recomendado em SUPABASE.md, funciona em qualquer aparelho),
 // ?code=… (padrão do Supabase, trocado pelo SDK) e ?error=… (link vencido). Devolve o que aconteceu e limpa a URL.
+// O Supabase devolve o erro do link ora em ?error=…, ora em #error=… (depois do #): os dois são lidos.
+export function lerLink(search, hash) {
+  const q = new URLSearchParams(search);
+  const h = /^#(?!\/)/.test(hash || '') ? new URLSearchParams(hash.slice(1)) : new URLSearchParams();
+  const pega = (k) => q.get(k) || h.get(k) || null;
+  const codigo = pega('error_code');
+  const bruto = pega('error_description') || pega('error') || codigo;
+  return {
+    fluxo: q.get('fluxo') || (q.get('type') === 'recovery' ? 'redefinir' : null),
+    tokenHash: q.get('token_hash'), tipo: q.get('type'),
+    temCodigo: !!(q.get('code') || q.get('token_hash')), // só um link de e-mail válido traz isto
+    erro: bruto ? (POR_CODIGO[codigo] || traduzirErro({ message: bruto })) : null,
+    hashDeErro: h.has('error') || h.has('error_code'),
+    temParametros: [...q.keys()].length > 0,
+  };
+}
+
 export async function processarLinkDaUrl() {
-  const q = new URLSearchParams(location.search);
-  const fluxo = q.get('fluxo') || (q.get('type') === 'recovery' ? 'redefinir' : null);
-  let erro = q.get('error_description') || q.get('error') || null;
-  const codigoErro = q.get('error_code');
-  if (!erro && q.get('token_hash') && q.get('type')) {
-    try { await exigir(obterCliente().auth.verifyOtp({ token_hash: q.get('token_hash'), type: q.get('type') })); }
-    catch (e) { erro = e.message; }
+  const l = lerLink(location.search, location.hash);
+  let { erro } = l, sessao = null;
+  if (!erro && l.tokenHash && l.tipo) {
+    try { await exigir(obterCliente().auth.verifyOtp({ token_hash: l.tokenHash, type: l.tipo })); }
+    catch (e) { erro = e.message; } // já traduzido por exigir()
   }
-  if (codigoErro && POR_CODIGO[codigoErro]) erro = POR_CODIGO[codigoErro];
   // Espera o SDK terminar de ler ?code= (troca por sessão) antes de limpar a URL.
-  try { await obterCliente().auth.getSession(); } catch { /* o erro aparece na próxima etapa */ }
-  if ([...q.keys()].length) history.replaceState(null, '', location.pathname + location.hash);
-  return { fluxo, erro: erro ? traduzirErro({ message: erro }) : null };
+  try { sessao = (await obterCliente().auth.getSession()).data?.session || null; } catch { /* o erro aparece na próxima etapa */ }
+  if (l.temParametros || l.hashDeErro) history.replaceState(null, '', location.pathname + (l.hashDeErro ? '' : location.hash));
+  // O código só vira sessão no navegador que pediu o e-mail. A confirmação do e-mail vale mesmo assim; a nova senha não.
+  if (!erro && l.fluxo === 'redefinir' && l.temCodigo && !sessao) erro = 'Abra o link no mesmo navegador em que você pediu a nova senha, ou peça um novo link aqui.';
+  return { fluxo: l.fluxo, erro, confirmado: l.fluxo === 'confirmado' && l.temCodigo && !erro };
 }
 
 // ---------------- contexto verificado no servidor
